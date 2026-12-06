@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Broker-agnostic portfolio analysis suite: allocation, risk, stress, Monte Carlo, look-through and a PDF report."
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 authors = [{ name = "Luca Bocchi" }]
 keywords = ["portfolio", "etf", "risk", "black-litterman", "mean-variance", "monte-carlo"]
 classifiers = [
@@ -16,8 +16,6 @@ classifiers = [
     "Intended Audience :: Financial and Insurance Industry",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Office/Business :: Financial :: Investment",
 ]
@@ -64,7 +62,7 @@ portfolio_analyzer = ["report/locales/*.yaml", "py.typed"]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
-target-version = "py310"
+target-version = "py312"
 line-length = 100
 src = ["src", "tests"]
 extend-exclude = ["legacy"]
@@ -74,6 +72,7 @@ select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "N"]
 ignore = [
     "RUF012",  # mutable class attributes are fine for pydantic models
     "SIM108",  # ternary is not always clearer
+    "UP042",   # (str, Enum) -> StrEnum changes str()/format() output; keep as is
 ]
 
 [tool.ruff.lint.per-file-ignores]
