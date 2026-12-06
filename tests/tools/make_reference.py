@@ -38,6 +38,10 @@ import matplotlib.pyplot as plt
 
 from portfolio_analyzer.testing.legacy_runner import legacy_session, load_legacy
 from portfolio_analyzer.testing.scenario import reference_scenario
+from tests.tools.legacy_synthetic_config import (
+    SYNTHETIC_MODEL_CONFIG_OVERRIDES,
+    SYNTHETIC_PORTFOLIO_CONFIG,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 LEGACY = ROOT / "legacy" / "portfolio_full_suite_analysis.py"
@@ -57,11 +61,22 @@ SECTION_TITLES = (
 
 
 # ----------------------------------------------------------------- end-to-end
-def run_legacy_main(workdir: Path) -> tuple[str, str]:
+def load(legacy: Path, holdings: Path) -> ModuleType:
+    """Load a legacy script. The default is the scrubbed v4.6 copy; any other
+    script is assumed to hold a real portfolio, so its ``PORTFOLIO_CONFIG`` is
+    replaced by the synthetic one (the file itself is never modified)."""
+    if legacy == LEGACY:
+        return load_legacy(legacy, holdings)
+    module = load_legacy(legacy, holdings, config_block=SYNTHETIC_PORTFOLIO_CONFIG)
+    module.MODEL_CONFIG.update(SYNTHETIC_MODEL_CONFIG_OVERRIDES)
+    return module
+
+
+def run_legacy_main(workdir: Path, legacy: Path = LEGACY) -> tuple[str, str]:
     """Return ``(stdout, pdf_path)`` of a full legacy run in ``workdir``."""
     holdings = workdir / "holdings"
     holdings.mkdir()
-    module = load_legacy(LEGACY, holdings)
+    module = load(legacy, holdings)
     scenario = reference_scenario()
     with legacy_session(module, scenario, workdir) as out:
         pdf = module.main(str(CSV))
@@ -178,7 +193,9 @@ def run_sections(module: ModuleType, ctx: dict[str, Any]) -> dict[str, dict[str,
 
 
 def bond_case(module: ModuleType, bond: dict[str, Any]) -> dict[str, Any]:
-    today = module.date.today()
+    # v4.10 prices bonds at the T+2 settlement date; v4.6 at the CSV date.
+    settle = getattr(module, "data_regolamento_bond", module.date.today)
+    today = settle()
     flows, accrued = module._flussi_bond(bond, today)
     ytm = module.calcola_rendimento_annuo(bond)
     dur = module.calcola_duration(bond)
@@ -381,6 +398,11 @@ def build_reference(module: ModuleType, ctx: dict[str, Any]) -> dict[str, Any]:
         px_est, bounds, val_att, views, freq
     )
     inert = m._bl_stampa_diagnostica(diagn)
+    corners = m._mv_avviso_angoli(mv_w, bounds, list(px_est.columns))
+    nt_w, nt_p, nt_tax, nt_w0 = m._mv_netto_tasse(
+        px_est, bounds, freq, ctx["etf_quote"], ctx["etf_vals"]
+    )
+    gains = m.plusvalenza_per_euro(ctx["etf_quote"], ctx["etf_vals"])
     corr = px_est.pct_change().dropna().corr()
     ref["mean_variance"] = {
         "mu": mu_mv,
@@ -389,6 +411,15 @@ def build_reference(module: ModuleType, ctx: dict[str, Any]) -> dict[str, Any]:
         "performance": list(mv_p),
         "method": mv_method,
         "blend": blend(m, mv_p, bonds, total, equity_share),
+        "corners": corners,
+        "net_of_tax": {
+            "weights": dict(nt_w),
+            "performance": list(nt_p),
+            "tax_due": nt_tax,
+            "current_weights": dict(zip(px_est.columns, nt_w0.tolist(), strict=True)),
+            "gain_per_euro": gains,
+            "tax_rates": {t: m.aliquota(t) for t in px_est.columns},
+        },
     }
     ref["black_litterman"] = {
         "views": views,
@@ -426,8 +457,11 @@ def build_reference(module: ModuleType, ctx: dict[str, Any]) -> dict[str, Any]:
     traj_mv = m._mc_simula_multivariata(
         V0_eq, V0_fi, multivar, ret_fi, vol_fi, m.MC_VERSAMENTO, m.MC_RIBILANCIAMENTO
     )
+    # v4.10 keeps the total-minus-positions difference constant in every path.
+    residual = total - V0_eq - V0_fi
     summaries = {}
     for label, traj in (("gbm", traj_gbm), ("bootstrap", traj_bs), ("multivariate", traj_mv)):
+        traj = traj + residual
         res = m._mc_riassumi(traj, total, invested, label)
         summaries[label] = {
             "percentiles": {str(k): v for k, v in res["pct"].items()},
@@ -443,6 +477,7 @@ def build_reference(module: ModuleType, ctx: dict[str, Any]) -> dict[str, Any]:
         "equity_value": V0_eq,
         "fixed_income_value": V0_fi,
         "total": total,
+        "residual": residual,
         "fixed_income_return": ret_fi,
         "fixed_income_vol": vol_fi,
         "portfolio_monthly_returns": port_rets,
@@ -599,7 +634,7 @@ def build_reference(module: ModuleType, ctx: dict[str, Any]) -> dict[str, Any]:
     bounds_list = [bounds[t] for t in assets]
     optima = m._ef_punti_ottimi(mean_returns, cov_ef, bounds_list)
     scenarios = []
-    for scen in m.EF_SCENARI:
+    for scen in m.genera_ef_scenari(etf_vals):
         new_vals, info = m._ef_applica_scenario(scen, etf_vals)
         if new_vals is None:
             scenarios.append({"name": scen["nome"], "skipped": info})
@@ -607,6 +642,12 @@ def build_reference(module: ModuleType, ctx: dict[str, Any]) -> dict[str, Any]:
         w = np.array([new_vals[t] for t in assets], dtype=float)
         w = w / w.sum()
         r, v, sh = m._ef_metriche(w, mean_returns, cov_ef)
+        gaps = m._scarti_vincoli(assets, w, bounds)
+        tax = sum(
+            m.tasse_vendita(t, etf_vals[t] - new_vals[t], ctx["etf_quote"], etf_vals)
+            for t in etf_vals
+            if new_vals[t] < etf_vals[t] - 0.01
+        )
         scenarios.append(
             {
                 "name": scen["nome"],
@@ -617,6 +658,9 @@ def build_reference(module: ModuleType, ctx: dict[str, Any]) -> dict[str, Any]:
                 "sharpe": sh,
                 "delta_sharpe": sh - my_sharpe,
                 "info": info,
+                "tax": tax,
+                "out_of_bounds": bool(gaps),
+                "violations": gaps,
             }
         )
     ref["frontier"] = {
@@ -698,7 +742,9 @@ def legacy_config(module: ModuleType) -> dict[str, Any]:
         "CURRENCY_MAP",
         "CURRENCY_AFFIDABILITA",
         "HOLDINGS_FONTI",
+        "EF_NUCLEO",
         "EF_SCENARI",
+        "ALIQUOTE_FISCALI",
         "ST_SCENARI_STORICI",
         "ST_SCENARI_PARAMETRICI",
         "ST_MARKET_PROXY",
@@ -709,7 +755,8 @@ def legacy_config(module: ModuleType) -> dict[str, Any]:
         "VINCOLI_DELTA_PP",
         "RD_INTERVALLO",
     )
-    out = {n: getattr(module, n) for n in names}
+    # EF_NUCLEO / ALIQUOTE_FISCALI exist from v4.9/v4.10 on.
+    out = {n: getattr(module, n, None) for n in names}
     out["MAG7_REGEX"] = module._MAG7_RE.pattern
     out["TICKER_MONETARI"] = sorted(module.TICKER_MONETARI)
     out["MAG7"] = sorted(module.MAG7)
@@ -741,21 +788,28 @@ def meta(module: ModuleType, scenario_as_of: date) -> dict[str, Any]:
     }
 
 
-def make_reference(out: Path) -> dict[str, Any]:
+def make_reference(out: Path, legacy: Path = LEGACY) -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmp:
         workdir = Path(tmp)
         holdings = workdir / "holdings"
         holdings.mkdir()
-        module = load_legacy(LEGACY, holdings)
+        module = load(legacy, holdings)
         scenario = reference_scenario()
         with legacy_session(module, scenario, workdir):
             module._valida_config()
             ctx = module.carica_csv_directa(str(CSV))
             ref = build_reference(module, ctx)
+            # v4.10: one measured yield per money-market fund (cached by the legacy)
+            yields = {
+                t: module.rendimento_monetario(t, verbose=False)
+                for t in sorted(module.TICKER_MONETARI)
+                if hasattr(module, "rendimento_monetario")
+            }
             ref = {
                 "meta": meta(module, scenario.as_of),
                 "legacy_config": legacy_config(module),
                 **ref,
+                "money_market_yields": yields,
             }
     payload = to_jsonable(ref)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -766,12 +820,19 @@ def make_reference(out: Path) -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--legacy",
+        type=Path,
+        default=LEGACY,
+        help="legacy script to run (default: the scrubbed v4.6 copy); any other script has "
+        "its PORTFOLIO_CONFIG replaced by the synthetic one",
+    )
     parser.add_argument("--check", action="store_true", help="end-to-end run only, no dump")
     parser.add_argument("--transcript", type=Path, help="save the end-to-end transcript here")
     args = parser.parse_args(argv)
     if args.check or args.transcript:
         with tempfile.TemporaryDirectory() as tmp:
-            text, pdf = run_legacy_main(Path(tmp))
+            text, pdf = run_legacy_main(Path(tmp), args.legacy)
             if args.transcript:
                 args.transcript.write_text(text, encoding="utf-8")
             problems = check_output(text)
@@ -780,7 +841,7 @@ def main(argv: list[str] | None = None) -> int:
             print("PROBLEM:", p)
         if problems or args.check:
             return 1 if problems else 0
-    payload = make_reference(args.out)
+    payload = make_reference(args.out, args.legacy)
     print(
         f"wrote {args.out} ({args.out.stat().st_size / 1e6:.2f} MB, "
         f"{len(payload)} top-level sections)"
