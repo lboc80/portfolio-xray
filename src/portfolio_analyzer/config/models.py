@@ -170,6 +170,10 @@ class InstrumentConfig(_Model):
     currency_reliability: Literal["high", "medium", "low"] | None = None
     holdings_sources: list[HoldingsSource] = []
     """Look-through sources tried in order."""
+    holdings_reject_countries: list[str] = []
+    """A holdings file that contains any of these countries is rejected as the
+    wrong fund (e.g. South Korea in a FTSE Emerging Markets file, which
+    excludes it); the next source is tried."""
     tax_rate: Fraction | None = None
     """Capital-gains tax rate on this instrument (e.g. 0.142 for a
     money-market fund with a government-bond whitelist); ``None`` = the model's
