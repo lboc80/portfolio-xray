@@ -8,7 +8,7 @@ constrained minimum-volatility optimisation. ``_bl_ottimizza_mv`` is the
 mean-variance call site: it builds ``mu``/``S`` with the shared estimators
 and calls the fallback helper with the portfolio's per-instrument bounds.
 Both are ported here as a single function since the port has only one call
-site for this exact combination (see ``ARCHITECTURE.md`` §3.4).
+site for this exact combination.
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ def optimise(
 
     ``risk_free_rate`` is used both for the max-Sharpe optimisation and for
     the performance report, exactly as every call site of the legacy script
-    does (see ``NOTES.md``: the legacy hard-codes the module-global
+    does (the legacy hard-codes the module-global
     ``RISK_FREE`` in ``portfolio_performance``, which always equals the ``rf``
     passed to the optimiser at every real call site).
     """

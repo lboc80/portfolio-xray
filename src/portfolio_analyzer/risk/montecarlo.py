@@ -397,7 +397,7 @@ def summarise(
     legacy call site is the *total* portfolio value including cash, while the
     trajectories themselves start from equity + fixed income only (cash
     excluded). With cash present the CAGR is understated. This is a known
-    legacy quirk (see ``NOTES.md``) and is reproduced as-is.
+    legacy quirk and is reproduced as-is.
     """
     finals = trajectories[:, -1]
     percentiles = {p: float(np.percentile(finals, p)) for p in _PERCENTILES}

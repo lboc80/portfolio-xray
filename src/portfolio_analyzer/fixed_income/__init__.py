@@ -1,8 +1,7 @@
 """Bond cash flows, yield to maturity and modified duration.
 
-Pure functions taking an explicit ``as_of: date`` (§4.2 of ARCHITECTURE.md);
-none of them read the clock. See ``ARCHITECTURE.md`` §3.5 for the legacy
-symbol map.
+Pure functions taking an explicit ``as_of: date``;
+none of them read the clock.
 """
 
 from __future__ import annotations

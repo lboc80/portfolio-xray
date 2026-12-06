@@ -4,7 +4,7 @@
 Since v4.10 the statistics are weekly: the value series is resampled to
 Friday closes (so holidays and weekend NAVs do not matter), returns are
 annualised with 52 weeks and a window of ``m`` months is ``round(m * 52 / 12)``
-weeks (see ``NOTES.md``).
+weeks.
 """
 
 from __future__ import annotations

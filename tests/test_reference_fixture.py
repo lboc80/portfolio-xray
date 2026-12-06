@@ -28,7 +28,7 @@ def test_fixture_matches_its_inputs(reference: dict[str, Any]) -> None:
     assert recorded == current, (
         "reference.json was generated from different inputs: regenerate it with "
         "`python -m tests.tools.make_reference` only if the change is intended, "
-        "and record it in NOTES.md"
+        "and explain the change in the commit message"
     )
 
 

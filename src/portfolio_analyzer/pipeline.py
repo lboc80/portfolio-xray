@@ -651,8 +651,8 @@ def _run_factors(
     values: dict[str, float],
     cash_like: set[str],
 ) -> dict[str, float]:
-    """Factor betas (legacy ``run_factor_exposure``): no EUR conversion, see
-    NOTES.md -- the legacy itself never converts these series."""
+    """Factor betas (legacy ``run_factor_exposure``): no EUR conversion: the
+    legacy itself never converts these series."""
     factors_cfg = config.model.factors
     asset_returns: dict[str, pd.Series] = {}
     for t in tickers:

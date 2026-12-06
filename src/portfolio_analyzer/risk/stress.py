@@ -5,8 +5,8 @@
 
 Architectural note: the legacy versions of ``_st_replay_storico`` and
 ``_st_stima_beta`` call ``scarica_serie_singola``/``serie_in_eur`` themselves
-to fetch the price series they need. This module never does that (see
-``ARCHITECTURE.md`` §2 rule 3: computation is pure, it never downloads). The
+to fetch the price series they need. This module never does that (computation
+is pure, it never downloads). The
 functions here take already-fetched series as plain arguments; the caller
 (e.g. using ``prices.panel.SeriesFetcher``) is responsible for building
 ``candidates``/``proxy_series``/``fallback_series``/``market_series``. This

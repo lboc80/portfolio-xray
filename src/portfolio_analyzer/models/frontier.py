@@ -92,7 +92,7 @@ def random_cloud(
     """Vectorised Dirichlet random-portfolio cloud (legacy ``_ef_nuvola``).
 
     Returns a ``(3, n_portfolios)`` array of ``(vol, ret, sharpe)`` rows.
-    Note (ported unchanged, see ``NOTES.md``): the cloud ignores the
+    Note (ported unchanged): the cloud ignores the
     per-asset bounds that the true frontier respects; it is only drawn.
     """
     n_assets = len(assets)

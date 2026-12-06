@@ -7,8 +7,8 @@ overlap analysis, and a single PDF report.
 
 **Status: under construction.** The engine and CLI are usable today; the PDF
 report is not built yet (a rich terminal summary and `--json` stand in for
-it). The engine is being ported from a verified single-file script; see
-`ARCHITECTURE.md`, `PROGRESS.md` and `NOTES.md`.
+it). The engine was ported from a verified single-file script and is regression-tested
+against its output.
 
 ## Quick start
 

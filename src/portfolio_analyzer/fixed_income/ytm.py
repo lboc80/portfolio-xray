@@ -2,7 +2,7 @@
 
 Ports the legacy ``_ytm_da_flussi`` (generic bisection on a cash-flow list)
 and ``calcola_rendimento_annuo`` (dirty price = clean market value + accrued,
-rounded to 6 decimals -- the rounding is relied upon downstream, see NOTES.md).
+rounded to 6 decimals -- the rounding is relied upon downstream).
 """
 
 from __future__ import annotations
