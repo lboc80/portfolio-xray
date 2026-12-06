@@ -1,0 +1,228 @@
+"""Regression and unit tests for ``portfolio_analyzer.fixed_income``.
+
+The regression cases compare against the legacy numbers frozen in
+``tests/fixtures/reference.json``: the single portfolio bond (a step-up BTP,
+``reference["fixed_income"]["bonds"][0]``) and the four synthetic
+``extra_cases`` (zero-coupon, semi-annual fixed-coupon, quarterly
+fixed-coupon, already-matured). All five ``BondConfig`` objects are built by
+hand here: the portfolio bond from the legacy ``BL_FIXED_INCOME`` entry for
+``IT0005547408`` (legacy/portfolio_full_suite_analysis.py lines 127-141,
+the authoritative source the reference was generated from), the other four
+from each case's ``bond`` sub-dict, which uses the legacy Italian field names.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from portfolio_analyzer.config.models import BondConfig, StepUpPeriod
+from portfolio_analyzer.fixed_income import (
+    add_months,
+    cash_flows,
+    modified_duration,
+    price_change_for_shock,
+    yield_to_maturity,
+)
+
+AS_OF = date(2025, 6, 30)
+
+
+def test_as_of_matches_reference_meta(reference: dict[str, object]) -> None:
+    assert date.fromisoformat(reference["meta"]["as_of"]) == AS_OF  # type: ignore[index]
+
+
+def _assert_flows_match(flows: list[tuple[date, float]], expected: list[list[object]]) -> None:
+    assert len(flows) == len(expected)
+    for (d, amount), (expected_date, expected_amount) in zip(flows, expected, strict=True):
+        assert d.isoformat() == expected_date
+        assert amount == pytest.approx(expected_amount, rel=1e-9)
+
+
+def _check_case(bond: BondConfig, market_value: float, case: dict[str, object]) -> None:
+    flows, accrued = cash_flows(bond, AS_OF)
+    _assert_flows_match(flows, case["cash_flows"])  # type: ignore[arg-type]
+    assert accrued == pytest.approx(case["accrued"], rel=1e-9)  # type: ignore[arg-type]
+    assert market_value + accrued == pytest.approx(case["dirty_price"], rel=1e-9)  # type: ignore[arg-type]
+
+    ytm = yield_to_maturity(bond, market_value, AS_OF)
+    assert ytm == pytest.approx(case["ytm"], abs=1e-6)  # type: ignore[arg-type]
+
+    duration = modified_duration(bond, market_value, AS_OF)
+    assert duration == pytest.approx(case["modified_duration"], rel=1e-6)  # type: ignore[arg-type]
+
+    shock = price_change_for_shock(duration, 100)
+    assert shock == pytest.approx(case["price_change_100bps"], rel=1e-6)  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------- regression: portfolio bond
+
+
+def test_portfolio_step_up_bond_matches_reference(reference: dict[str, object]) -> None:
+    case = reference["fixed_income"]["bonds"][0]  # type: ignore[index]
+    assert case["isin"] == "IT0005547408"
+    # Hand-translated from the legacy BL_FIXED_INCOME entry (legacy script
+    # lines 127-141): nominale=8000.0, godimento=2023-06-13, scadenza=2027-06-13,
+    # step_up=[(2023-06-13, 2025-06-13, 0.0325), (2025-06-13, 2027-06-13, 0.0400)],
+    # cedola_freq=4, premio_finale_pct=0.5.
+    bond = BondConfig(
+        isin="IT0005547408",
+        name="BTP VALORE GIU27",
+        kind="step_up",
+        nominal=8000.0,
+        accrual_start=date(2023, 6, 13),
+        maturity=date(2027, 6, 13),
+        coupon_freq=4,
+        step_up=[
+            StepUpPeriod(start=date(2023, 6, 13), end=date(2025, 6, 13), rate=0.0325),
+            StepUpPeriod(start=date(2025, 6, 13), end=date(2027, 6, 13), rate=0.0400),
+        ],
+        final_premium_pct=0.5,
+    )
+    market_value = case["value"]  # type: ignore[index]
+    _check_case(bond, market_value, case)  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------- regression: extra cases
+
+
+def test_zero_coupon_extra_case_matches_reference(reference: dict[str, object]) -> None:
+    case = reference["fixed_income"]["extra_cases"][0]  # type: ignore[index]
+    legacy = case["bond"]  # type: ignore[index]
+    assert legacy["tipo"] == "BOT"
+    bond = BondConfig(
+        isin="XX0000000001",
+        name=legacy["nome"],
+        kind="zero_coupon",
+        nominal=legacy["nominale"],
+        maturity=date.fromisoformat(legacy["scadenza"]),
+        coupon_pct=0.0,
+    )
+    _check_case(bond, legacy["valore_attuale"], case)  # type: ignore[arg-type]
+
+
+def test_semiannual_fixed_coupon_extra_case_matches_reference(
+    reference: dict[str, object],
+) -> None:
+    case = reference["fixed_income"]["extra_cases"][1]  # type: ignore[index]
+    legacy = case["bond"]  # type: ignore[index]
+    assert legacy["tipo"] == "BTP"
+    bond = BondConfig(
+        isin="XX0000000002",
+        name=legacy["nome"],
+        kind="fixed_coupon",
+        nominal=legacy["nominale"],
+        maturity=date.fromisoformat(legacy["scadenza"]),
+        coupon_pct=legacy["cedola_pct"],
+    )
+    _check_case(bond, legacy["valore_attuale"], case)  # type: ignore[arg-type]
+
+
+def test_quarterly_fixed_coupon_extra_case_matches_reference(
+    reference: dict[str, object],
+) -> None:
+    case = reference["fixed_income"]["extra_cases"][2]  # type: ignore[index]
+    legacy = case["bond"]  # type: ignore[index]
+    assert legacy["tipo"] == "BTP"
+    bond = BondConfig(
+        isin="XX0000000003",
+        name=legacy["nome"],
+        kind="fixed_coupon",
+        nominal=legacy["nominale"],
+        maturity=date.fromisoformat(legacy["scadenza"]),
+        coupon_pct=legacy["cedola_pct"],
+        coupon_freq=legacy["cedola_freq"],
+        accrual_start=date.fromisoformat(legacy["godimento"]),
+    )
+    _check_case(bond, legacy["valore_attuale"], case)  # type: ignore[arg-type]
+
+
+def test_matured_extra_case_matches_reference(reference: dict[str, object]) -> None:
+    case = reference["fixed_income"]["extra_cases"][3]  # type: ignore[index]
+    legacy = case["bond"]  # type: ignore[index]
+    assert legacy["tipo"] == "BTP"
+    bond = BondConfig(
+        isin="XX0000000004",
+        name=legacy["nome"],
+        kind="fixed_coupon",
+        nominal=legacy["nominale"],
+        maturity=date.fromisoformat(legacy["scadenza"]),
+        coupon_pct=legacy["cedola_pct"],
+    )
+
+    flows, accrued = cash_flows(bond, AS_OF)
+    assert (flows, accrued) == ([], 0.0)
+    assert yield_to_maturity(bond, legacy["valore_attuale"], AS_OF) == 0.0
+    assert modified_duration(bond, legacy["valore_attuale"], AS_OF) == 0.0
+
+    _check_case(bond, legacy["valore_attuale"], case)  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------- add_months
+
+
+def test_add_months_crosses_year_boundary() -> None:
+    assert add_months(date(2024, 11, 15), 3) == date(2025, 2, 15)
+    assert add_months(date(2024, 11, 15), -14) == date(2023, 9, 15)
+
+
+def test_add_months_clamps_feb29_to_feb28_in_non_leap_target_year() -> None:
+    # 2024 is a leap year, 2025 is not: day 29 has no equivalent and clamps to 28.
+    assert add_months(date(2024, 2, 29), 12) == date(2025, 2, 28)
+
+
+def test_add_months_keeps_feb29_when_target_year_is_leap() -> None:
+    assert add_months(date(2024, 2, 29), 48) == date(2028, 2, 29)
+
+
+# --------------------------------------------------------------------- cash_flows unit tests
+
+
+def test_zero_coupon_bond_has_single_flow_and_no_accrued() -> None:
+    bond = BondConfig(
+        isin="XX0000000005",
+        name="Zero coupon unit test",
+        kind="zero_coupon",
+        nominal=1000.0,
+        maturity=date(2030, 1, 1),
+    )
+    flows, accrued = cash_flows(bond, AS_OF)
+    assert flows == [(date(2030, 1, 1), 1000.0)]
+    assert accrued == 0.0
+
+
+def test_long_ago_issue_without_accrual_start_terminates_with_sane_schedule() -> None:
+    """A fixed-coupon bond with no ``accrual_start`` and a monthly coupon
+    (``coupon_freq=12``) maturing 50 years out.
+
+    The backward-generating loop in ``cash_flows`` always terminates because
+    ``step = 12 // freq >= 1`` (guaranteed by ``BondConfig.coupon_freq``'s
+    ``le=12`` bound -- if ``step`` could be 0, ``d`` would stay pinned at
+    maturity, which is always after ``as_of`` on this branch, and the loop
+    would never end) and the generated date ``d`` decreases monotonically by
+    ``step`` months each iteration while the stop condition is
+    ``d < add_months(as_of, -step)``: since ``d`` starts above that threshold
+    (it is near maturity, decades in the future) and strictly decreases every
+    step, it must cross the threshold after a bounded number of iterations --
+    roughly ``(maturity - as_of) / step`` -- long before it could ever reach
+    the ``accrual_start`` fallback of year 1900. No accrual_start is needed to
+    bound the loop.
+    """
+    bond = BondConfig(
+        isin="XX0000000006",
+        name="Long-ago issue, monthly coupon",
+        kind="fixed_coupon",
+        nominal=1000.0,
+        maturity=date(AS_OF.year + 50, AS_OF.month, 1),
+        coupon_pct=1.2,
+        coupon_freq=12,
+    )
+    flows, accrued = cash_flows(bond, AS_OF)
+    # Exactly 50 years of monthly coupons: 2025-07-01 .. 2075-06-01.
+    assert len(flows) == 600
+    assert flows[0] == (date(2025, 7, 1), pytest.approx(1.0))
+    assert flows[-1][0] == date(2075, 6, 1)
+    assert flows[-1][1] == pytest.approx(1001.0)
+    assert all(d > AS_OF for d, _ in flows)
+    assert accrued == pytest.approx(1000.0 * 0.012 / 12 * 29 / 30)

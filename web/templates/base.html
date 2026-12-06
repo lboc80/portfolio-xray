@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}Portfolio Analyser{% endblock %}</title>
+  <meta name="description" content="Analisi portafoglio: allocazione, rischio, Monte Carlo, stress test." />
+
+  <!-- HTMX & HTMX SSE extension -->
+  <script src="https://unpkg.com/htmx.org@1.9.12/dist/htmx.min.js"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12/dist/ext/sse.js"></script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="/static/style.css" />
+  {% block head %}{% endblock %}
+</head>
+<body id="main-body">
+  <nav class="nav">
+    <a href="/" class="nav-brand">
+      <span class="nav-logo">◈</span>
+      <span>Portfolio Analyser</span>
+    </a>
+    <span class="nav-disclaimer">Not financial advice</span>
+  </nav>
+
+  <main class="main">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <span>portfolio-analyzer · <a href="https://github.com" target="_blank" rel="noopener">GitHub</a></span>
+    <span>Non costituisce consulenza finanziaria — vedi DISCLAIMER.md</span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Portfolio Analyser — Carica portafoglio{% endblock %}
+
+{% block content %}
+<div class="hero">
+  <div class="hero-badge">Alpha</div>
+  <h1 class="hero-title">Analizza il tuo portafoglio</h1>
+  <p class="hero-sub">
+    Carica il CSV esportato da Directa e il file di configurazione YAML.<br>
+    L'analisi gira in cloud e produce un PDF scaricabile.
+  </p>
+</div>
+
+<div class="upload-card">
+  <form
+    id="upload-form"
+    method="POST"
+    action="/analyze"
+    enctype="multipart/form-data"
+    hx-post="/analyze"
+    hx-encoding="multipart/form-data"
+    hx-indicator="#btn-spinner"
+    hx-disabled-elt="#submit-btn"
+  >
+    <!-- CSV drop zone -->
+    <div class="field-group">
+      <label class="field-label">
+        <span class="field-icon">📊</span>
+        CSV Portafoglio <span class="required">*</span>
+      </label>
+      <div
+        class="dropzone"
+        id="csv-drop"
+        ondragover="dragOver(event,'csv-drop')"
+        ondragleave="dragLeave('csv-drop')"
+        ondrop="dropFile(event,'csv-drop','csv_file')"
+        onclick="document.getElementById('csv_file').click()"
+      >
+        <div class="dropzone-icon">⬆</div>
+        <div class="dropzone-text" id="csv-text">
+          <strong>Trascina qui</strong> il file P_TOTALE.csv di Directa<br>
+          <small>o fai clic per selezionarlo</small>
+        </div>
+        <input
+          type="file"
+          id="csv_file"
+          name="csv_file"
+          accept=".csv,.txt"
+          required
+          style="display:none"
+          onchange="fileSelected('csv-drop','csv-text',this)"
+        />
+      </div>
+    </div>
+
+    <!-- Config drop zone -->
+    <div class="field-group">
+      <label class="field-label">
+        <span class="field-icon">⚙️</span>
+        Config YAML <span class="optional">(opzionale)</span>
+      </label>
+      <div
+        class="dropzone dropzone--secondary"
+        id="cfg-drop"
+        ondragover="dragOver(event,'cfg-drop')"
+        ondragleave="dragLeave('cfg-drop')"
+        ondrop="dropFile(event,'cfg-drop','config_file')"
+        onclick="document.getElementById('config_file').click()"
+      >
+        <div class="dropzone-icon dropzone-icon--sm">⚙</div>
+        <div class="dropzone-text" id="cfg-text">
+          <strong>Trascina qui</strong> il tuo config.yaml<br>
+          <small>Se non fornito, verrà usato <code>examples/config.example.yaml</code></small>
+        </div>
+        <input
+          type="file"
+          id="config_file"
+          name="config_file"
+          accept=".yaml,.yml"
+          style="display:none"
+          onchange="fileSelected('cfg-drop','cfg-text',this)"
+        />
+      </div>
+    </div>
+
+    <button type="submit" class="btn-primary" id="submit-btn">
+      <span id="btn-text">Avvia analisi</span>
+      <span id="btn-spinner" class="spinner htmx-indicator"></span>
+    </button>
+  </form>
+
+  <!-- Features grid -->
+  <div class="features">
+    <div class="feature">
+      <div class="feature-icon">⚖️</div>
+      <div class="feature-title">Black-Litterman</div>
+      <div class="feature-desc">Ottimizzazione MV + BL con views personalizzate</div>
+    </div>
+    <div class="feature">
+      <div class="feature-icon">🎲</div>
+      <div class="feature-title">Monte Carlo</div>
+      <div class="feature-desc">GBM, bootstrap e simulazione multivariata a 10 anni</div>
+    </div>
+    <div class="feature">
+      <div class="feature-icon">⚡</div>
+      <div class="feature-title">Stress Test</div>
+      <div class="feature-desc">Replay storico reale + scenari parametrici</div>
+    </div>
+    <div class="feature">
+      <div class="feature-icon">🌍</div>
+      <div class="feature-title">Esposizione</div>
+      <div class="feature-desc">Currency exposure e factor betas</div>
+    </div>
+  </div>
+</div>
+
+<script>
+function dragOver(e, id) {
+  e.preventDefault();
+  document.getElementById(id).classList.add('dropzone--hover');
+}
+function dragLeave(id) {
+  document.getElementById(id).classList.remove('dropzone--hover');
+}
+function dropFile(e, dropId, inputId) {
+  e.preventDefault();
+  dragLeave(dropId);
+  const input = document.getElementById(inputId);
+  const textId = dropId === 'csv-drop' ? 'csv-text' : 'cfg-text';
+  if (e.dataTransfer.files.length) {
+    // Manually assign files to hidden input via DataTransfer
+    const dt = new DataTransfer();
+    dt.items.add(e.dataTransfer.files[0]);
+    input.files = dt.files;
+    fileSelected(dropId, textId, input);
+  }
+}
+function fileSelected(dropId, textId, input) {
+  if (!input.files.length) return;
+  const name = input.files[0].name;
+  const size = (input.files[0].size / 1024).toFixed(1);
+  document.getElementById(dropId).classList.add('dropzone--selected');
+  document.getElementById(textId).innerHTML =
+    `<strong>✓ ${name}</strong><br><small>${size} KB selezionato</small>`;
+}
+function handleSubmit(e) {
+  const btn = document.getElementById('submit-btn');
+  document.getElementById('btn-text').textContent = 'Caricamento…';
+  document.getElementById('btn-spinner').style.display = 'inline-block';
+  btn.disabled = true;
+}
+</script>
+{% endblock %}

@@ -1,0 +1,819 @@
+"""End-to-end orchestration: import → prices → every analysis.
+
+This is the one place in the package that is allowed to know about all of
+``config``, ``importers``, ``prices``, ``models``, ``fixed_income`` and
+``risk`` at once. Everything it calls is a pure, already-tested function or a
+thin, injectable price provider; this module's own job is just correct
+wiring and one round of live-network fetching.
+
+Positions are keyed by ISIN everywhere `config.instruments`/`config.bonds`
+are consulted, and by ticker everywhere else (matching the legacy script and
+every Phase 1-3 regression test, which compare against a ticker-keyed
+fixture). The switch happens once, right after the portfolio is imported and
+classified.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import cast
+
+import numpy as np
+import pandas as pd
+
+from portfolio_analyzer.config.models import AppConfig, BondConfig
+from portfolio_analyzer.diagnostics import Diagnostics
+from portfolio_analyzer.fixed_income.duration import modified_duration
+from portfolio_analyzer.fixed_income.ytm import yield_to_maturity
+from portfolio_analyzer.importers.registry import load_portfolio
+from portfolio_analyzer.models import black_litterman, frontier, mean_variance
+from portfolio_analyzer.models.black_litterman import BlackLittermanResult, ResolvedView
+from portfolio_analyzer.models.blend import (
+    BlendResult,
+    BondEffect,
+    FixedIncomePosition,
+    aggregate_fixed_income,
+    blend_with_fixed_income,
+    bond_effect,
+)
+from portfolio_analyzer.models.covariance import ledoit_wolf
+from portfolio_analyzer.models.frontier import FrontierPoints
+from portfolio_analyzer.models.mean_variance import MeanVarianceResult
+from portfolio_analyzer.portfolio.aggregate import (
+    bond_values as portfolio_bond_values,
+)
+from portfolio_analyzer.portfolio.aggregate import (
+    classify,
+    derive_bounds,
+    fund_values,
+    mark_to_market,
+)
+from portfolio_analyzer.portfolio.schema import Portfolio
+from portfolio_analyzer.prices.base import Interval, Period
+from portfolio_analyzer.prices.ecb import EcbFxProvider
+from portfolio_analyzer.prices.fx import eurusd
+from portfolio_analyzer.prices.fx import to_eur as fx_to_eur
+from portfolio_analyzer.prices.justetf import JustEtfProvider
+from portfolio_analyzer.prices.panel import SeriesFetcher, estimation_panel, model_panel
+from portfolio_analyzer.prices.splice import build_extended_panel
+from portfolio_analyzer.prices.yahoo import YahooProvider
+from portfolio_analyzer.risk.currency import exposure as currency_exposure
+from portfolio_analyzer.risk.currency import exposure_metrics as currency_exposure_metrics
+from portfolio_analyzer.risk.decomposition import decompose, diversification_metrics
+from portfolio_analyzer.risk.drawdown import PortfolioDrawdown, analyse_panel
+from portfolio_analyzer.risk.factors import factor_betas
+from portfolio_analyzer.risk.montecarlo import (
+    MonteCarloParameters,
+    MonteCarloSummary,
+    estimate_parameters,
+    market_history,
+    simulate_bootstrap,
+    simulate_gbm,
+    simulate_multivariate,
+    summarise,
+)
+from portfolio_analyzer.risk.rolling import RollingWindow, rolling_metrics
+from portfolio_analyzer.risk.stress import (
+    StressResult,
+    estimate_betas,
+    historical_replay,
+    run_historical,
+    run_parametric,
+    uncovered_weights,
+)
+
+__all__ = ["PortfolioAnalysis", "ProgressCallback", "run_analysis"]
+
+ProgressCallback = Callable[[str], None]
+"""Called with a short English label before each stage starts (for a CLI
+progress indicator); may be ``None``."""
+
+
+# ------------------------------------------------------------------ result
+@dataclass(frozen=True)
+class ReconciledBond:
+    """One held bond with its config and computed YTM/duration."""
+
+    isin: str
+    config: BondConfig
+    market_value: float
+    ytm: float
+    modified_duration: float
+    vol: float
+
+
+@dataclass(frozen=True)
+class StressSection:
+    replay: dict[str, dict[str, tuple[float | None, str]]]
+    uncovered: dict[str, tuple[list[str], float]]
+    betas: dict[str, float]
+    historical: list[StressResult]
+    parametric: list[StressResult]
+
+
+@dataclass(frozen=True)
+class MonteCarloSection:
+    parameters: MonteCarloParameters
+    invested_capital: float
+    trajectories: dict[str, np.ndarray]
+    summaries: dict[str, MonteCarloSummary]
+
+
+@dataclass(frozen=True)
+class FrontierSection:
+    mu: pd.Series
+    cov: pd.DataFrame
+    current: tuple[float, float, float]
+    points: FrontierPoints
+    scenarios: list[tuple[str, tuple[float, float, float] | None, str]]
+
+
+@dataclass(frozen=True)
+class PortfolioAnalysis:
+    """Everything one run of the suite produces."""
+
+    portfolio: Portfolio
+    as_of: date
+    total_value: float
+    tickers: list[str]
+    values: dict[str, float]
+    """Fund values, ticker-keyed, CSV order."""
+    bond_values: dict[str, float]
+    """ISIN-keyed."""
+    bounds: dict[str, tuple[float, float]]
+    """Ticker-keyed."""
+    bonds: list[ReconciledBond]
+    mean_variance: MeanVarianceResult
+    mean_variance_blend: BlendResult
+    black_litterman: BlackLittermanResult
+    black_litterman_blend: BlendResult
+    risk_decomposition: pd.DataFrame
+    portfolio_vol: float
+    diversification: dict[str, float]
+    bond_effect: BondEffect
+    drawdown_by_asset: pd.DataFrame
+    drawdown_portfolio: PortfolioDrawdown
+    rolling: dict[int, RollingWindow | None]
+    currency_exposure: dict[str, float]
+    currency_metrics: dict[str, float]
+    factor_beta: dict[str, float]
+    stress: StressSection
+    monte_carlo: MonteCarloSection
+    frontier: FrontierSection
+    diagnostics: Diagnostics = field(default_factory=Diagnostics)
+
+
+# ------------------------------------------------------------------ entry point
+def run_analysis(
+    config: AppConfig,
+    portfolio_path: str | Path,
+    as_of: date | None = None,
+    progress: ProgressCallback | None = None,
+) -> PortfolioAnalysis:
+    """Run every analysis on the portfolio in ``portfolio_path``.
+
+    Fetches live prices unless the caller has patched the network (see
+    ``portfolio_analyzer.testing.fakes.activate`` for tests). ``as_of``
+    defaults to the portfolio's extraction date, else today.
+    """
+    diagnostics = Diagnostics()
+
+    def stage(label: str) -> None:
+        if progress is not None:
+            progress(label)
+
+    stage("Importing portfolio")
+    raw = load_portfolio(portfolio_path, config)
+    portfolio = classify(raw, config, diagnostics)
+    resolved_as_of = _resolve_as_of(as_of, portfolio)
+
+    isin_by_ticker, ticker_by_isin = _ticker_maps(config)
+    fund_values_isin = fund_values(portfolio)
+    tickers = [ticker_by_isin[isin] for isin in fund_values_isin]
+    values = {ticker_by_isin[isin]: v for isin, v in fund_values_isin.items()}
+    bond_vals = portfolio_bond_values(portfolio)
+    total_value = portfolio.total_value
+    equity_total = sum(values.values())
+    equity_share = equity_total / total_value if total_value else 0.0
+
+    bounds_isin = derive_bounds(fund_values_isin, config)
+    bounds = {ticker_by_isin[isin]: b for isin, b in bounds_isin.items()}
+    cash_like = {t for t, cfg in config.instruments.items() if cfg.cash_like}
+    cash_like_tickers = {ticker_by_isin[i] for i in cash_like if i in ticker_by_isin}
+
+    stage("Connecting to price sources")
+    fetcher, to_eur = _build_sources(config, tickers, isin_by_ticker, resolved_as_of, diagnostics)
+    proxies = {t: config.instruments[isin_by_ticker[t]].proxy for t in tickers}
+    fallbacks = {t: config.instruments[isin_by_ticker[t]].proxy_fallback for t in tickers}
+
+    stage("Building the 10-year price panel")
+    model = config.model
+    panel_10y = model_panel(
+        tickers,
+        years=model.history_years,
+        fetch=fetcher.get,
+        to_eur=to_eur,
+        proxies=proxies,
+        fallbacks=fallbacks,
+        min_months_direct=model.min_months_direct,
+        use_extension=model.proxy_extension,
+        diagnostics=diagnostics,
+    )
+    weekly_10y, freq_10y = estimation_panel(panel_10y, weekly=model.weekly_covariance)
+
+    stage("Building the full-history price panel")
+    panel_full = model_panel(
+        tickers,
+        years=None,
+        fetch=fetcher.get,
+        to_eur=to_eur,
+        proxies=proxies,
+        fallbacks=fallbacks,
+        min_months_direct=model.min_months_direct,
+        use_extension=model.proxy_extension,
+        diagnostics=diagnostics,
+    )
+    weekly_full, freq_full = estimation_panel(panel_full, weekly=model.weekly_covariance)
+
+    stage("Reconciling fixed income")
+    bonds = _reconcile_bonds(config, bond_vals, resolved_as_of, model.fixed_income_vol_default)
+    fi_positions = [FixedIncomePosition(b.market_value, b.ytm, b.vol) for b in bonds]
+
+    stage("Mean-variance optimisation")
+    mv = mean_variance.optimise(
+        weekly_10y,
+        bounds,
+        freq_10y,
+        risk_free_rate=model.risk_free_rate,
+        long_term_return=model.long_term_return,
+        shrink_historical=model.mu_shrink_historical,
+        shrink_anchor=model.mu_shrink_anchor,
+        mu_floor=model.mu_floor,
+        mu_cap=model.mu_cap,
+        mu_discount=model.mu_discount,
+        cash_like=cash_like_tickers,
+    )
+    mv_blend = blend_with_fixed_income(
+        mv.expected_return,
+        mv.expected_vol,
+        equity_share,
+        fi_positions,
+        total_value,
+        model.risk_free_rate,
+    )
+
+    stage("Black-Litterman optimisation")
+    last_prices = {
+        isin: _last_close(fetcher, ticker_by_isin.get(isin, "")) for isin in fund_values_isin
+    }
+    price_sources = {
+        isin: fetcher.price_source_by_ticker.get(t, "")
+        for isin, t in ((i, ticker_by_isin[i]) for i in fund_values_isin)
+    }
+    mtm_isin = mark_to_market(portfolio, last_prices, diagnostics, price_sources)
+    current_values = {ticker_by_isin[isin]: v for isin, v in mtm_isin.items()}
+    views = _resolve_views(config, ticker_by_isin)
+    bl_cfg = model.black_litterman
+    benchmark_ticker = _benchmark_ticker(config, bl_cfg.benchmark, ticker_by_isin)
+    bl = black_litterman.optimise(
+        weekly_10y,
+        bounds,
+        current_values,
+        views,
+        freq_10y,
+        delta=bl_cfg.delta,
+        prior_rf=model.risk_free_rate if bl_cfg.prior_rf is None else bl_cfg.prior_rf,
+        risk_free_rate=model.risk_free_rate,
+        prior_mode=bl_cfg.prior,
+        benchmark=benchmark_ticker,
+        omega_method=bl_cfg.omega_method,
+    )
+    bl_blend = blend_with_fixed_income(
+        bl.expected_return,
+        bl.expected_vol,
+        equity_share,
+        fi_positions,
+        total_value,
+        model.risk_free_rate,
+    )
+
+    stage("Decomposing risk")
+    cov_full = ledoit_wolf(weekly_full, freq_full)
+    decomp_df, port_vol, weights_arr, asset_vols = decompose(cov_full, values)
+    diversification = diversification_metrics(decomp_df, weights_arr, asset_vols, port_vol)
+    bond_eff = bond_effect(port_vol, equity_share, fi_positions, total_value)
+
+    stage("Analysing drawdown and rolling metrics")
+    per_asset_dd, port_dd, port_val = analyse_panel(panel_full, values)
+    rolling, _daily_returns = rolling_metrics(
+        port_val, list(model.rolling_windows_months), model.risk_free_rate
+    )
+
+    stage("Aggregating currency exposure")
+    currency_map: dict[str, dict[str, float]] = {}
+    for t in tickers:
+        row = config.instruments[isin_by_ticker[t]].currency_exposure
+        if row:
+            currency_map[t] = row
+    exposure, _missing_currency = currency_exposure(values, bond_vals, currency_map)
+    currency_metrics = currency_exposure_metrics(exposure, total_value)
+
+    stage("Estimating factor exposure")
+    factor_beta = _run_factors(config, fetcher, tickers, isin_by_ticker, values, cash_like_tickers)
+
+    stage("Running the stress test")
+    stress = _run_stress(
+        config,
+        fetcher,
+        to_eur,
+        tickers,
+        proxies,
+        fallbacks,
+        values,
+        bond_vals,
+        bonds,
+        cash_like_tickers,
+        diagnostics,
+        total_value,
+    )
+
+    stage("Running Monte Carlo simulations")
+    monte_carlo = _run_montecarlo(
+        config,
+        fetcher,
+        to_eur,
+        tickers,
+        proxies,
+        fallbacks,
+        values,
+        bond_vals,
+        fi_positions,
+        equity_total,
+        total_value,
+        cash_like_tickers,
+        diagnostics,
+    )
+
+    stage("Computing the efficient frontier")
+    frontier_section = _run_frontier(
+        config, weekly_10y, freq_10y, bounds, values, tickers, cash_like_tickers
+    )
+
+    stage("Done")
+    return PortfolioAnalysis(
+        portfolio=portfolio,
+        as_of=resolved_as_of,
+        total_value=total_value,
+        tickers=tickers,
+        values=values,
+        bond_values=bond_vals,
+        bounds=bounds,
+        bonds=bonds,
+        mean_variance=mv,
+        mean_variance_blend=mv_blend,
+        black_litterman=bl,
+        black_litterman_blend=bl_blend,
+        risk_decomposition=decomp_df,
+        portfolio_vol=port_vol,
+        diversification=diversification,
+        bond_effect=bond_eff,
+        drawdown_by_asset=per_asset_dd,
+        drawdown_portfolio=port_dd,
+        rolling=rolling,
+        currency_exposure=exposure,
+        currency_metrics=currency_metrics,
+        factor_beta=factor_beta,
+        stress=stress,
+        monte_carlo=monte_carlo,
+        frontier=frontier_section,
+        diagnostics=diagnostics,
+    )
+
+
+# ------------------------------------------------------------------ helpers
+def _resolve_as_of(as_of: date | None, portfolio: Portfolio) -> date:
+    if as_of is not None:
+        return as_of
+    if portfolio.extraction_date is not None:
+        return portfolio.extraction_date.date()
+    return date.today()
+
+
+def _ticker_maps(config: AppConfig) -> tuple[dict[str, str], dict[str, str]]:
+    """``(isin_by_ticker, ticker_by_isin)`` for every configured instrument
+    that has an explicit ticker. An instrument without one is not supported
+    by this pipeline yet (no live OpenFIGI wiring): raises a clear error."""
+    ticker_by_isin: dict[str, str] = {}
+    for isin, cfg in config.instruments.items():
+        if cfg.ticker is None:
+            raise ValueError(
+                f"{isin}: no ticker configured and automatic ISIN resolution is not"
+                " wired into the pipeline yet; add `ticker:` to its instrument entry"
+            )
+        ticker_by_isin[isin] = cfg.ticker
+    isin_by_ticker = {t: i for i, t in ticker_by_isin.items()}
+    return isin_by_ticker, ticker_by_isin
+
+
+def _build_sources(
+    config: AppConfig,
+    tickers: Sequence[str],
+    isin_by_ticker: dict[str, str],
+    as_of: date,
+    diagnostics: Diagnostics,
+) -> tuple[SeriesFetcher, Callable[[pd.Series, str, Interval], pd.Series]]:
+    alternatives = {
+        t: config.instruments[isin_by_ticker[t]].ticker_alternatives
+        for t in tickers
+        if config.instruments[isin_by_ticker[t]].ticker_alternatives
+    }
+    yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives)
+    justetf = JustEtfProvider(diagnostics=diagnostics, today=as_of) if isin_by_ticker else None
+    ecb = EcbFxProvider(diagnostics=diagnostics) if config.sources.fx_from_ecb else None
+    sources = config.sources.etf_price_sources if isin_by_ticker else ("yahoo",)
+    fetcher = SeriesFetcher(
+        sources=sources,
+        yahoo=yahoo,
+        justetf=justetf,
+        isin_by_ticker=isin_by_ticker,
+        spike_threshold=config.model.spike_threshold,
+        diagnostics=diagnostics,
+    )
+    fx_cache: dict[str, pd.Series | None] = {}
+    seen_currencies: set[str] = set()
+
+    def to_eur(series: pd.Series, ticker: str, series_interval: Interval) -> pd.Series:
+        if series_interval not in fx_cache:
+            fx_cache[series_interval] = eurusd(series_interval, ecb, yahoo, diagnostics)
+        fx = fx_cache[series_interval]
+        result = fx_to_eur(
+            series,
+            ticker,
+            fx,
+            config.sources.ticker_currency_overrides,
+            diagnostics,
+            config.model.proxies_in_eur,
+            seen_currencies,
+        )
+        assert result is not None  # to_eur never returns None for a non-None input
+        return result
+
+    return fetcher, to_eur
+
+
+def _last_close(fetcher: SeriesFetcher, ticker: str) -> float | None:
+    if not ticker:
+        return None
+    series = fetcher.get(ticker, period="max", interval="1d")
+    if series is None or len(series) == 0:
+        series = fetcher.get(ticker, period="5d", interval="1d")
+    if series is None or len(series) == 0:
+        return None
+    return float(series.iloc[-1])
+
+
+def _reconcile_bonds(
+    config: AppConfig,
+    bond_vals: dict[str, float],
+    as_of: date,
+    default_vol: float,
+) -> list[ReconciledBond]:
+    out: list[ReconciledBond] = []
+    for bond_cfg in config.bonds:
+        value = bond_vals.get(bond_cfg.isin)
+        if value is None:
+            continue
+        ytm = yield_to_maturity(bond_cfg, value, as_of)
+        duration = modified_duration(bond_cfg, value, as_of)
+        vol = bond_cfg.annual_vol if bond_cfg.annual_vol is not None else default_vol
+        out.append(
+            ReconciledBond(
+                isin=bond_cfg.isin,
+                config=bond_cfg,
+                market_value=value,
+                ytm=ytm,
+                modified_duration=duration,
+                vol=vol,
+            )
+        )
+    return out
+
+
+def _resolve_views(config: AppConfig, ticker_by_isin: dict[str, str]) -> list[ResolvedView]:
+    views: list[ResolvedView] = []
+    for v in config.views:
+        asset_isin = config.resolve_key(v.asset)
+        if asset_isin is None or asset_isin not in ticker_by_isin:
+            continue
+        asset = ticker_by_isin[asset_isin]
+        if v.benchmark is None:
+            views.append(
+                ResolvedView(
+                    assets=(asset,), expected_return=v.expected_return, confidence=v.confidence
+                )
+            )
+            continue
+        bench_isin = config.resolve_key(v.benchmark)
+        if bench_isin is None or bench_isin not in ticker_by_isin:
+            continue
+        views.append(
+            ResolvedView(
+                assets=(asset, ticker_by_isin[bench_isin]),
+                expected_return=v.expected_return,
+                confidence=v.confidence,
+            )
+        )
+    return views
+
+
+def _benchmark_ticker(
+    config: AppConfig, benchmark_key: str | None, ticker_by_isin: dict[str, str]
+) -> str | None:
+    if benchmark_key is None:
+        return None
+    isin = config.resolve_key(benchmark_key)
+    if isin is None or isin not in ticker_by_isin:
+        return None
+    return ticker_by_isin[isin]
+
+
+def _weekly_log_returns(series: pd.Series | None, min_weeks: int = 2) -> pd.Series | None:
+    if series is None or len(series) < min_weeks:
+        return None
+    r = cast(pd.Series, np.log(series / series.shift(1))).dropna()
+    if len(r) == 0:
+        return None
+    r.index = pd.to_datetime(r.index).to_period("W")
+    grouped: pd.Series = r.groupby(level=0).sum()
+    return grouped
+
+
+def _run_factors(
+    config: AppConfig,
+    fetcher: SeriesFetcher,
+    tickers: Sequence[str],
+    isin_by_ticker: dict[str, str],
+    values: dict[str, float],
+    cash_like: set[str],
+) -> dict[str, float]:
+    """Factor betas (legacy ``run_factor_exposure``): no EUR conversion, see
+    NOTES.md -- the legacy itself never converts these series."""
+    factors_cfg = config.model.factors
+    asset_returns: dict[str, pd.Series] = {}
+    for t in tickers:
+        r = _weekly_log_returns(fetcher.get(t, "3y", "1wk"), min_weeks=52)
+        if r is None:
+            proxy = config.instruments[isin_by_ticker[t]].proxy
+            if proxy:
+                r = _weekly_log_returns(fetcher.get(proxy, "3y", "1wk"), min_weeks=52)
+        if r is not None:
+            asset_returns[t] = r
+    factor_returns = {
+        name: series
+        for name, proxy in factors_cfg.proxies.items()
+        if (series := _weekly_log_returns(fetcher.get(proxy, "3y", "1wk"))) is not None
+    }
+    market_returns = _weekly_log_returns(fetcher.get(factors_cfg.market_proxy, "3y", "1wk"))
+    if market_returns is None:
+        return {}
+    return factor_betas(asset_returns, factor_returns, market_returns, values, cash_like)
+
+
+def _stress_candidates(
+    ticker: str,
+    fetcher: SeriesFetcher,
+    to_eur: Callable[[pd.Series, str, Interval], pd.Series],
+    proxy: str | None,
+    fallback: str | None,
+) -> list[tuple[str, pd.Series | None]]:
+    candidates: list[tuple[str, pd.Series | None]] = [
+        ("direct", fetcher.get(ticker, period="max", interval="1d"))
+    ]
+    for name in (proxy, fallback):
+        if not name:
+            continue
+        raw = fetcher.get(name, period="max", interval="1d")
+        eur = to_eur(raw, name, "1d") if raw is not None else None
+        candidates.append((f"proxy:{name}", eur))
+    return candidates
+
+
+def _run_stress(
+    config: AppConfig,
+    fetcher: SeriesFetcher,
+    to_eur: Callable[[pd.Series, str, Interval], pd.Series],
+    tickers: Sequence[str],
+    proxies: dict[str, str | None],
+    fallbacks: dict[str, str | None],
+    values: dict[str, float],
+    bond_vals: dict[str, float],
+    bonds: list[ReconciledBond],
+    cash_like: set[str],
+    diagnostics: Diagnostics,
+    total_value: float,
+) -> StressSection:
+    stress_cfg = config.model.stress
+    candidates = {
+        t: _stress_candidates(t, fetcher, to_eur, proxies.get(t), fallbacks.get(t))
+        for t in tickers
+        if t not in cash_like
+    }
+    replay = historical_replay(tickers, candidates, stress_cfg.historical, cash_like)
+    uncovered = uncovered_weights(replay, values)
+
+    market_series = fetcher.get(stress_cfg.market_proxy, period="5y", interval="1wk")
+    proxy_series = {
+        t: fetcher.get(proxies.get(t) or t, period="5y", interval="1wk") for t in tickers
+    }
+    fallback_series: dict[str, pd.Series | None] = {}
+    for t in tickers:
+        fallback_name = fallbacks.get(t)
+        if fallback_name:
+            fallback_series[t] = fetcher.get(fallback_name, period="5y", interval="1wk")
+    beta_fallback = {
+        t: config.instruments[isin].beta_fallback for t, isin in _by_ticker(config).items()
+    }
+    betas = estimate_betas(
+        tickers, market_series, proxy_series, fallback_series, beta_fallback, cash_like, diagnostics
+    )
+
+    bond_durations = {b.isin: b.modified_duration for b in bonds}
+    bond_names = {b.isin: b.config.name for b in bonds}
+    historical = run_historical(
+        stress_cfg.historical, replay, values, bond_vals, bond_durations, bond_names, total_value
+    )
+    parametric = run_parametric(
+        stress_cfg.parametric, betas, values, bond_vals, bond_durations, bond_names, total_value
+    )
+    return StressSection(
+        replay=replay,
+        uncovered=uncovered,
+        betas=betas,
+        historical=historical,
+        parametric=parametric,
+    )
+
+
+def _by_ticker(config: AppConfig) -> dict[str, str]:
+    """ticker -> isin, for configured instruments with a ticker."""
+    return {cfg.ticker: isin for isin, cfg in config.instruments.items() if cfg.ticker}
+
+
+def _run_montecarlo(
+    config: AppConfig,
+    fetcher: SeriesFetcher,
+    to_eur: Callable[[pd.Series, str, Interval], pd.Series],
+    tickers: Sequence[str],
+    proxies: dict[str, str | None],
+    fallbacks: dict[str, str | None],
+    values: dict[str, float],
+    bond_vals: dict[str, float],
+    fi_positions: list[FixedIncomePosition],
+    equity_value: float,
+    total_value: float,
+    cash_like: set[str],
+    diagnostics: Diagnostics,
+) -> MonteCarloSection:
+    mc = config.model.monte_carlo
+
+    def fetch_monthly(ticker: str, period: Period, interval: Interval) -> pd.Series | None:
+        del interval
+        return fetcher.get(ticker, period=period, interval="1mo")
+
+    panel, _sources = build_extended_panel(
+        list(tickers),
+        fetch_monthly,
+        to_eur,
+        proxies,
+        fallbacks,
+        interval="1mo",
+        min_months_direct=config.model.min_months_direct,
+        use_extension=config.model.proxy_extension,
+        diagnostics=diagnostics,
+    )
+    if panel is None:
+        raise RuntimeError("No monthly price history available for the Monte Carlo estimation")
+    panel = panel[list(tickers)]
+
+    params = estimate_parameters(
+        panel,
+        values,
+        cash_like=cash_like,
+        min_months=mc.min_months,
+        mu_cap=mc.mu_cap,
+        mu_floor=mc.mu_floor,
+        mu_default=mc.mu_default,
+        mu_discount=mc.mu_discount,
+    )
+    fixed_income_value = sum(bond_vals.values())
+    _fi_total, fi_return, fi_vol = aggregate_fixed_income(fi_positions)
+
+    common = {
+        "horizon_years": mc.horizon_years,
+        "steps_per_year": mc.steps_per_year,
+    }
+    traj_gbm = simulate_gbm(
+        equity_value,
+        fixed_income_value,
+        params.mu_portfolio,
+        params.sigma_portfolio,
+        fi_return,
+        fi_vol,
+        mc.contribution,
+        n_simulations=mc.n_simulations,
+        seed=mc.seed,
+        **common,
+    )
+    candidates = [
+        to_eur(s, name, "1mo") if (s := fetcher.get(name, "max", "1mo")) is not None else None
+        for name in mc.market_history_proxies
+    ]
+    market_rets = market_history(candidates)
+    traj_bootstrap = simulate_bootstrap(
+        equity_value,
+        fixed_income_value,
+        params.portfolio_returns,
+        fi_return,
+        fi_vol,
+        mc.contribution,
+        params.mu_portfolio,
+        params.sigma_portfolio,
+        market_rets,
+        n_simulations=mc.n_simulations,
+        block=mc.block,
+        seed=mc.seed + 1,
+        **common,
+    )
+    traj_multivariate = simulate_multivariate(
+        equity_value,
+        fixed_income_value,
+        params,
+        fi_return,
+        fi_vol,
+        mc.contribution,
+        mc.rebalancing,
+        n_simulations=mc.n_simulations_multivariate,
+        seed=mc.seed + 2,
+        **common,
+    )
+    n_steps = mc.horizon_years * mc.steps_per_year
+    invested_capital = total_value + mc.contribution * n_steps
+    trajectories = {"gbm": traj_gbm, "bootstrap": traj_bootstrap, "multivariate": traj_multivariate}
+    summaries = {
+        method: summarise(traj, total_value, invested_capital, horizon_years=mc.horizon_years)
+        for method, traj in trajectories.items()
+    }
+    return MonteCarloSection(
+        parameters=params,
+        invested_capital=invested_capital,
+        trajectories=trajectories,
+        summaries=summaries,
+    )
+
+
+def _run_frontier(
+    config: AppConfig,
+    weekly_10y: pd.DataFrame,
+    freq_10y: int,
+    bounds: dict[str, tuple[float, float]],
+    values: dict[str, float],
+    tickers: Sequence[str],
+    cash_like: set[str],
+) -> FrontierSection:
+    model = config.model
+    mu, cov = frontier.parameters(
+        weekly_10y,
+        freq_10y,
+        long_term_return=model.long_term_return,
+        shrink_historical=model.mu_shrink_historical,
+        shrink_anchor=model.mu_shrink_anchor,
+        floor=model.mu_floor,
+        cap=model.mu_cap,
+        discount=model.mu_discount,
+        cash_like=cash_like,
+        risk_free_rate=model.risk_free_rate,
+    )
+    total = sum(values[t] for t in tickers)
+    current_weights = np.array([values[t] / total for t in tickers])
+    current = frontier.portfolio_metrics(current_weights, mu, cov, model.risk_free_rate)
+    bounds_list = [bounds[t] for t in tickers]
+    points = frontier.optimal_points(mu, cov, bounds_list, model.risk_free_rate)
+
+    scenario_results: list[tuple[str, tuple[float, float, float] | None, str]] = []
+    for scenario in config.scenarios.frontier:
+        new_values, info = frontier.apply_scenario(scenario, values)
+        if new_values is None:
+            scenario_results.append((scenario.name, None, info))
+            continue
+        new_total = sum(new_values[t] for t in tickers)
+        w = np.array([new_values[t] / new_total for t in tickers])
+        scenario_results.append(
+            (scenario.name, frontier.portfolio_metrics(w, mu, cov, model.risk_free_rate), info)
+        )
+
+    return FrontierSection(
+        mu=mu, cov=cov, current=current, points=points, scenarios=scenario_results
+    )

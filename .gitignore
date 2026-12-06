@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Runtime artefacts (never commit real data)
+holdings/
+*.pdf
+!examples/*.png
+.cache/
+*.csv
+!examples/example_portfolio.csv
+!tests/fixtures/*.csv
+*.xlsx
+*.xls
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+
+# CLI compose mounts (personal inputs/outputs)
+/.data/
+/out/
+
+# Legacy single-file script: local only, never committed (personal data)
+/legacy/

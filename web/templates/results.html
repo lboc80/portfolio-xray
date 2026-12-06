@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block title %}Risultati Analisi — Portfolio Analyser{% endblock %}
+
+{% block content %}
+<div class="results-header">
+  <div class="results-title">
+    <h1>Analisi di Portafoglio</h1>
+    <div class="results-meta">
+      Aggiornato al: <strong style="color: var(--text-primary);">{{ as_of }}</strong> · 
+      ID Sessione: <code class="text-mono">{{ job.id[:8] }}</code>
+    </div>
+  </div>
+  <div class="results-actions">
+    <a href="/jobs/{{ job.id }}/pdf" class="btn-download" target="_blank" rel="noopener">
+      <span>📥</span>
+      <span>Scarica Report PDF</span>
+    </a>
+    <a href="/" class="btn-secondary">
+      <span>↺</span>
+      <span>Nuova Analisi</span>
+    </a>
+  </div>
+</div>
+
+<!-- Summary KPIs -->
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Valore Totale</div>
+    <div class="stat-value stat-value--highlight">{{ total_value }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Volatilità Attesa</div>
+    <div class="stat-value">{{ port_vol }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Max Drawdown</div>
+    <div class="stat-value" style="color: var(--red);">{{ dd_str }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Strumenti</div>
+    <div class="stat-value">{{ n_etf }} ETF / {{ n_bond }} Obbligaz.</div>
+  </div>
+</div>
+
+<!-- Section: Allocation -->
+<div class="section-card">
+  <h2 class="section-title">
+    <span>⚖️</span>
+    <span>1. Allocazione Portafoglio — Attuale vs Ottimizzatori</span>
+  </h2>
+  <div class="table-wrapper">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Ticker / Asset</th>
+          <th style="text-align: right;">Valore (€)</th>
+          <th style="text-align: right;">Peso Attuale</th>
+          <th style="text-align: right;">Mean-Variance</th>
+          <th style="text-align: right;">Black-Litterman</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in alloc %}
+        <tr>
+          <td><strong class="text-mono">{{ row.ticker }}</strong></td>
+          <td style="text-align: right;" class="text-mono">{{ row.value }}</td>
+          <td style="text-align: right;" class="text-mono"><strong>{{ row.current }}</strong></td>
+          <td style="text-align: right;" class="text-mono">{{ row.mv }}</td>
+          <td style="text-align: right;" class="text-mono" style="color: #a5b4fc;">{{ row.bl }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Section: Performance & Risk -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+  <div class="section-card" style="margin-bottom: 0;">
+    <h2 class="section-title">
+      <span>📈</span>
+      <span>2. Performance Attesa Blended</span>
+    </h2>
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Metrica</th>
+            <th style="text-align: right;">Mean-Variance</th>
+            <th style="text-align: right;">Black-Litterman</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in perf %}
+          <tr>
+            <td>{{ p.label }}</td>
+            <td style="text-align: right;" class="text-mono">{{ p.mv }}</td>
+            <td style="text-align: right;" class="text-mono"><strong>{{ p.bl }}</strong></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section-card" style="margin-bottom: 0;">
+    <h2 class="section-title">
+      <span>🛡️</span>
+      <span>3. Decomposizione del Rischio (MCTR / PCTR)</span>
+    </h2>
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Ticker</th>
+            <th style="text-align: right;">PCTR (% Rischio)</th>
+            <th style="text-align: right;">MCTR (Marginale)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in risk_rows %}
+          <tr>
+            <td><strong class="text-mono">{{ r.ticker }}</strong></td>
+            <td style="text-align: right;" class="text-mono">{{ r.pctr }}</td>
+            <td style="text-align: right;" class="text-mono">{{ r.mctr }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Section: Monte Carlo Simulation -->
+<div class="section-card">
+  <h2 class="section-title">
+    <span>🎲</span>
+    <span>4. Simulazione Monte Carlo a {{ mc_horizon }} Anni</span>
+  </h2>
+  <div class="table-wrapper">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Metodo Simulazione</th>
+          <th style="text-align: right;">P5 (Pessimistico)</th>
+          <th style="text-align: right;">Mediana (P50)</th>
+          <th style="text-align: right;">P95 (Ottimistico)</th>
+          <th style="text-align: right;">CAGR Mediano</th>
+          <th style="text-align: right;">CVaR 5%</th>
+          <th style="text-align: right;">Prob. Perdita</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for mc in mc_rows %}
+        <tr>
+          <td><strong style="text-transform: capitalize;">{{ mc.method }}</strong></td>
+          <td style="text-align: right;" class="text-mono" style="color: var(--amber);">{{ mc.p05 }}</td>
+          <td style="text-align: right;" class="text-mono"><strong>{{ mc.median }}</strong></td>
+          <td style="text-align: right;" class="text-mono" style="color: var(--green);">{{ mc.p95 }}</td>
+          <td style="text-align: right;" class="text-mono">{{ mc.cagr }}</td>
+          <td style="text-align: right;" class="text-mono">{{ mc.cvar5 }}</td>
+          <td style="text-align: right;" class="text-mono">{{ mc.prob_loss }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Section: Stress Testing & Factor Betas -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.5rem; margin-bottom: 2rem;">
+  <div class="section-card" style="margin-bottom: 0;">
+    <h2 class="section-title">
+      <span>⚡</span>
+      <span>5. Stress Test — Scenari Storici & Parametrici</span>
+    </h2>
+    <div class="table-wrapper">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Scenario</th>
+            <th style="text-align: right;">Impatto %</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in stress_rows %}
+          <tr>
+            <td>{{ s.name }}</td>
+            <td style="text-align: right;">
+              <span class="badge {% if s.severe %}badge--severe{% else %}badge--normal{% endif %} text-mono">
+                {{ s.loss }}
+              </span>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section-card" style="margin-bottom: 0;">
+    <h2 class="section-title">
+      <span>🌍</span>
+      <span>6. Esposizione Valutaria & Fattori</span>
+    </h2>
+    <div style="margin-bottom: 1.25rem;">
+      <h3 style="font-size: 0.85rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.65rem;">Valute Principali</h3>
+      <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        {% for c in curr_rows %}
+        <span class="badge badge--curr">
+          <strong>{{ c.ccy }}</strong>: {{ c.pct }}
+        </span>
+        {% endfor %}
+      </div>
+    </div>
+    <div>
+      <h3 style="font-size: 0.85rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.65rem;">Factor Betas</h3>
+      <div class="table-wrapper">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Fattore</th>
+              <th style="text-align: right;">Beta</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for f in factor_rows %}
+            <tr>
+              <td>{{ f.factor }}</td>
+              <td style="text-align: right;" class="text-mono">{{ f.beta }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

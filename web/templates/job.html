@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Analisi in corso — Portfolio Analyser{% endblock %}
+
+{% block content %}
+<div class="job-container">
+  <div class="job-header">
+    <h1>Elaborazione Portafoglio</h1>
+    <p>Calcolo delle metriche quantitative e generazione del report in corso…</p>
+  </div>
+
+  <div class="progress-card">
+    <div
+      hx-ext="sse"
+      sse-connect="/jobs/{{ job.id }}/stream"
+    >
+      <div
+        id="progress-swap-area"
+        sse-swap="progress"
+        hx-get="/jobs/{{ job.id }}/progress"
+        hx-trigger="every 1.5s"
+        hx-swap="innerHTML"
+      >
+        {% include "partials/progress_content.html" %}
+      </div>
+
+      <div sse-swap="done" id="done-target"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}

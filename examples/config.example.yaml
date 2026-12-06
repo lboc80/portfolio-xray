@@ -1,0 +1,349 @@
+# portfolio-analyzer — example configuration
+#
+# This file describes the synthetic portfolio in examples/example_portfolio.csv.
+# Everything portfolio-specific lives here: the engine reads no ticker, ISIN,
+# bound, proxy, bond or scenario from its own code.
+#
+# Keys under `instruments:` are ISINs (the identifier every broker export
+# carries). The `ticker` is the price symbol in Yahoo Finance style; when it
+# is omitted the ISIN is resolved through OpenFIGI (optional API key in the
+# environment variable named by `sources.openfigi.api_key_env`).
+#
+# The look-through sources point at the public holdings downloads of the fund
+# issuers. Check each issuer's terms of use before running them; the test
+# suite never contacts them.
+
+portfolio:
+  importer: auto            # auto | directa | generic_csv
+  unknown_isin: error       # error: stop on an unconfigured ISIN; warn: skip it
+  currency: EUR
+
+# ---------------------------------------------------------------- instruments
+instruments:
+  IE00B4L5Y983:                       # iShares Core MSCI World (core)
+    ticker: EUNL.DE
+    ticker_alternatives: [SWDA.MI]    # same fund, other exchange (tried if EUNL.DE has no data)
+    bounds: [0.30, 0.65]              # min / max weight in the optimised sleeve
+    proxy: URTH                       # long-history proxy (MSCI World, from 2012)
+    proxy_fallback: IOO               # covers 2008 when the proxy does not
+    beta_fallback: 1.00
+    currency_exposure: {USD: 0.70, JPY: 0.06, GBP: 0.04, CAD: 0.03, CHF: 0.03, EUR: 0.09, OTHER: 0.05}
+    currency_reliability: high
+    holdings_sources:
+      - type: ishares
+        product_id: 251882
+        slug: ishares-msci-world-ucits-etf-acc-fund
+        name: iShares Core MSCI World
+        note: direct
+      - type: ssga
+        ticker: spyw-gy
+        name: SPDR MSCI World (SPPW)
+        note: proxy
+
+  IE00B5BMR087:                       # iShares Core S&P 500
+    ticker: SXR8.DE
+    bounds: [0.00, 0.25]
+    proxy: SPY
+    beta_fallback: 1.00
+    currency_exposure: {USD: 1.00}
+    currency_reliability: high
+    holdings_sources:
+      - type: ishares
+        product_id: 253743
+        slug: ishares-sp-500-b-ucits-etf-acc-fund
+        name: iShares Core S&P 500
+        note: direct
+      - type: ssga
+        ticker: spy5-gy
+        name: SPDR S&P 500 (SPY5)
+        note: proxy
+
+  IE00BKM4GZ66:                       # iShares Core MSCI EM IMI
+    ticker: IS3N.DE
+    bounds: [0.03, 0.20]
+    proxy: EEM
+    beta_fallback: 1.10
+    currency_exposure: {EM: 0.80, OTHER: 0.20}
+    currency_reliability: medium
+    holdings_sources:
+      - type: ishares
+        product_id: 264659
+        slug: ishares-msci-emerging-markets-imi-ucits-etf
+        name: iShares Core MSCI EM IMI
+        note: direct
+      - type: ssga
+        ticker: spym-gy
+        name: SPDR MSCI EM (SPYM)
+        note: proxy
+
+  LU0274209237:                       # Xtrackers MSCI Europe 1C
+    ticker: XMEU.DE
+    bounds: [0.03, 0.20]
+    proxy: IEUR
+    proxy_fallback: VGK
+    beta_fallback: 0.95
+    currency_exposure: {EUR: 0.55, GBP: 0.22, CHF: 0.14, OTHER: 0.09}
+    currency_reliability: medium
+    holdings_sources:
+      - type: xtrackers
+        isin: LU0274209237
+        name: Xtrackers MSCI Europe
+        note: direct
+
+  IE00BF4RFH31:                       # iShares MSCI World Small Cap
+    ticker: IUSN.DE
+    bounds: [0.00, 0.15]
+    proxy: SCZ
+    proxy_fallback: IWM
+    beta_fallback: 1.15
+    currency_exposure: {USD: 0.58, JPY: 0.11, GBP: 0.06, CAD: 0.04, EUR: 0.10, OTHER: 0.11}
+    currency_reliability: medium
+    holdings_sources:
+      - type: ishares
+        product_id: 296576
+        slug: ishares-msci-world-small-cap-ucits-etf
+        name: iShares MSCI World Small Cap
+        note: direct
+
+  IE00B3WJKG14:                       # iShares S&P 500 Information Technology Sector
+    ticker: QDVE.DE
+    bounds: [0.00, 0.15]
+    proxy: XLK
+    beta_fallback: 1.30
+    currency_exposure: {USD: 1.00}
+    currency_reliability: high
+    holdings_sources:
+      - type: ishares
+        product_id: 280510
+        slug: ishares-sp-500-information-technology-sector-ucits-etf
+        name: iShares S&P 500 IT Sector
+        note: direct
+      # Fallback with only the largest holdings (illustrative figures, not a
+      # factsheet): the report marks the fund as partially covered.
+      - type: static
+        name: QDVE top 10 (illustrative)
+        note: partial
+        as_of: 2025-06-30
+        sector: Information Technology
+        holdings:
+          - {name: Apple Inc, country: United States, weight: 14.2}
+          - {name: Microsoft Corp, country: United States, weight: 13.4}
+          - {name: NVIDIA Corp, country: United States, weight: 12.9}
+          - {name: Broadcom Inc, country: United States, weight: 5.1}
+          - {name: Salesforce Inc, country: United States, weight: 2.3}
+          - {name: Oracle Corp, country: United States, weight: 2.1}
+          - {name: Cisco Systems Inc, country: United States, weight: 2.0}
+          - {name: Adobe Inc, country: United States, weight: 1.6}
+          - {name: Accenture PLC, country: Ireland, weight: 1.5}
+          - {name: Advanced Micro Devices Inc, country: United States, weight: 1.4}
+        residuals:                    # undetailed remainder by country (percent)
+          - [United States, 42.5]
+          - [Other countries, 1.0]
+
+  LU0290358497:                       # Xtrackers II EUR Overnight Rate Swap (money market)
+    ticker: XEON.DE
+    bounds: [0.05, 0.20]
+    cash_like: true                   # no historical replay, beta 0, return capped at risk-free
+    beta_fallback: 0.00
+    currency_exposure: {EUR: 1.00}
+    currency_reliability: high
+    holdings_sources: []              # excluded from the equity look-through
+
+  IE00BP3QZ601:                       # iShares Edge MSCI World Quality Factor
+    ticker: IS3Q.DE
+    bounds: [0.00, 0.15]
+    proxy: QUAL
+    proxy_fallback: IOO
+    beta_fallback: 0.90
+    currency_exposure: {USD: 0.72, JPY: 0.05, GBP: 0.04, CHF: 0.04, EUR: 0.09, OTHER: 0.06}
+    currency_reliability: low
+    holdings_sources:
+      - type: ishares
+        product_id: 270048
+        slug: ishares-msci-world-quality-factor-ucits-etf
+        name: iShares MSCI World Quality
+        note: direct
+
+# ---------------------------------------------------------------- bonds
+# Fixed income stays outside the covariance matrix: yield to maturity and
+# modified duration are computed from the cash flows on the dirty price
+# (broker value plus accrued interest). The nominal comes from here, not
+# from the export.
+bonds:
+  - isin: IT0005547408
+    name: BTP VALORE GIU27
+    kind: step_up                     # zero_coupon | fixed_coupon | step_up
+    nominal: 8000
+    accrual_start: 2023-06-13
+    maturity: 2027-06-13
+    coupon_freq: 4                    # quarterly coupons
+    step_up:                          # annual rate by period (fractions)
+      - {start: 2023-06-13, end: 2025-06-13, rate: 0.0325}
+      - {start: 2025-06-13, end: 2027-06-13, rate: 0.0400}
+    final_premium_pct: 0.5            # loyalty premium at maturity, percent of nominal
+    annual_vol: 0.02                  # estimated annual price volatility
+
+# ---------------------------------------------------------------- Black-Litterman views
+# Relative view: `asset` outperforms `benchmark` by `expected_return` a year.
+# Absolute view: omit `benchmark`. Percent strings ("3%") are accepted.
+views:
+  - asset: QDVE.DE
+    benchmark: EUNL.DE
+    expected_return: 0.03
+    confidence: 0.25
+
+# ---------------------------------------------------------------- what-if scenarios (efficient frontier)
+scenarios:
+  frontier:
+    - name: Sector satellite -> core
+      sell: {QDVE.DE: all}
+      buy: {EUNL.DE: 1.0}
+    - name: Cash 5k -> S&P 500
+      sell: {XEON.DE: 5000}
+      buy: {SXR8.DE: 1.0}
+    - name: All satellites -> core
+      sell: {IS3N.DE: all, XMEU.DE: all, IUSN.DE: all, QDVE.DE: all, IS3Q.DE: all}
+      buy: {EUNL.DE: 1.0}
+    - name: New money 10k -> world + EM
+      buy: {EUNL.DE: 0.8, IS3N.DE: 0.2}
+      new_money: 10000
+    - name: Missing ticker (skipped)   # references an unknown instrument: skipped with a warning
+      sell: {ZZZZ.DE: all}
+      buy: {EUNL.DE: 1.0}
+
+# ---------------------------------------------------------------- model parameters
+# Every value below is optional; the defaults are the ones shown.
+model:
+  risk_free_rate: 0.035               # the single risk-free rate of the whole suite
+  long_term_return: 0.07              # anchor of the expected-return shrinkage
+  mu_shrink_historical: 0.60
+  mu_shrink_anchor: 0.40
+  mu_floor: 0.01
+  mu_cap: 0.10
+  mu_discount: 0.65                   # prudential discount on expected returns (MV and frontier)
+  history_years: 10                   # history used for mu / covariance
+  weekly_covariance: true             # Ledoit-Wolf on weekly returns (asynchronous closes)
+  proxy_extension: true               # splice short histories with the proxy
+  proxies_in_eur: true                # convert USD proxies with the EUR/USD rate
+  min_months_direct: 24
+  spike_threshold: 0.08               # transient bad-data jumps beyond this are repaired
+  fixed_income_vol_default: 0.04
+  bounds_mode: fixed                  # fixed | weight_pm_5 | weight_pm_30 | weight_pm | weight_rel_30
+  bounds_delta: 0.05
+  rolling_windows_months: [12, 36, 60]
+  black_litterman:
+    delta: 2.5                        # risk aversion of the reverse optimisation
+    prior_rf: null                    # null = the single risk-free rate
+    omega_method: canonical           # canonical (1-c)/c — views nearly inert — | idzorek
+    prior: portfolio                  # portfolio | capm
+    benchmark: IE00B4L5Y983           # market for the CAPM prior and highlight-group reference
+    default_confidence: 0.25
+  monte_carlo:
+    horizon_years: 10
+    n_simulations: 10000
+    n_simulations_multivariate: 5000
+    steps_per_year: 12
+    block: 3                          # block bootstrap length (months)
+    seed: 42
+    contribution: 0.0                 # periodic contribution to the equity sleeve
+    min_months: 24
+    mu_cap: 0.12
+    mu_floor: -0.02
+    mu_default: 0.07
+    mu_discount: 0.70
+    rebalancing: annual               # annual | semiannual | null
+    market_history_proxies: [URTH, ACWI, IWDA.L]
+  frontier:
+    n_portfolios: 100000
+    seed: 42
+  stress:
+    market_proxy: ACWI
+    historical:                       # real peak-to-trough replays
+      - name: Global financial crisis 2008
+        start: 2007-10-09
+        end: 2009-03-09
+        rate_shock_bps: -200
+        description: S&P 500 peak 9 Oct 2007 to trough 9 Mar 2009
+      - name: Covid crash 2020
+        start: 2020-02-19
+        end: 2020-03-23
+        rate_shock_bps: -150
+        description: Sudden five-week crash, Feb-Mar 2020
+      - name: Bear market 2022
+        start: 2022-01-03
+        end: 2022-10-12
+        rate_shock_bps: 250
+        description: "2022 sell-off: inflation, rising rates, growth down"
+    parametric:                       # hypothetical: beta x market shock + per-instrument extras
+      - name: Tech/AI shock (-30% Nasdaq)
+        market_shock: -0.12
+        rate_shock_bps: 0
+        extra: {QDVE.DE: -0.25, IS3Q.DE: 0.03}
+        description: "[hypothetical] AI bubble bursts: Nasdaq -30%, market -12%"
+      - name: Moderate stagflation
+        market_shock: -0.15
+        rate_shock_bps: 150
+        extra: {IS3Q.DE: 0.05, IS3N.DE: -0.05}
+        description: "[hypothetical] Weak growth with persistent inflation"
+  factors:
+    market_proxy: ACWI
+    proxies:                          # factor -> long-only ETF proxy
+      Value: VLUE
+      Growth: MGK
+      Momentum: MTUM
+      Quality: QUAL
+      Size: IWM
+      Low Volatility: USMV
+  lookthrough:
+    enabled: true
+    holdings_dir: holdings            # manual issuer files and download cache
+    cache_days: 7
+    top_n: 100
+    top_chart: 30
+    save_csv: false
+    min_coverage: 0.50
+    highlight_group:                  # companies singled out in the look-through
+      name: Magnificent 7
+      patterns:                       # anchored regular expressions on the upper-cased name
+        - 'APPLE([\s,]+INC\b.*)?'
+        - 'MICROSOFT\b.*'
+        - 'NVIDIA\b.*'
+        - 'AMAZON\b.*'
+        - 'ALPHABET\b.*'
+        - 'GOOGLE\b.*'
+        - 'META([\s,]+PLATFORMS\b.*)?'
+        - 'TESLA([\s,]+(INC|MOTORS)\b.*)?'
+  overlap:
+    enabled: true
+    min_share: 0.05                   # draw the pair if the overlap exceeds this share of the smaller fund
+    max_pairs: 12
+    venn_per_page: 6
+  thresholds:                         # rules engine (conclusions section)
+    ratio_amplify: 1.30
+    ratio_dilute: 0.80
+    enb_fraction: 0.50
+    usd_high: 0.45
+    highlight_high: 0.10
+    highlight_overweight: 0.05
+    overlap_high: 0.50
+    us_holdings_high: 0.55
+    maxdd_severe: -0.40
+    sharpe_gap: 0.30
+    below_capital_prob: 0.20
+
+# ---------------------------------------------------------------- data sources
+sources:
+  etf_price_sources: [justetf, yahoo] # in order of preference; Yahoo also serves the proxies
+  fx_from_ecb: true                   # EUR/USD from the ECB, Yahoo EURUSD=X as fallback
+  ticker_currency_overrides: {}       # e.g. {IWVL.L: USD} when the exchange suffix rule is wrong
+  openfigi:
+    enabled: true
+    api_key_env: OPENFIGI_API_KEY
+    cache_file: null
+  price_cache_dir: null               # on-disk price cache (null = memory only)
+  price_cache_days: 1
+
+# ---------------------------------------------------------------- report
+report:
+  language: en                        # en | it
+  title: Example portfolio

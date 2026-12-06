@@ -1,0 +1,55 @@
+# syntax=docker/compose:1
+#
+# Portfolio Analyser – Docker Compose stack
+#
+# Usage:
+#   docker compose up --build
+#   Then open http://localhost:8080
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      MPLBACKEND: Agg
+      PYTHONUNBUFFERED: "1"
+      # Optional: set to a real API key for OpenFIGI ISIN→ticker resolution
+      # OPENFIGI_API_KEY: ""
+    volumes:
+      # Persist job artifacts across restarts (uploaded CSVs, generated PDFs)
+      - pa_jobs:/app/jobs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # One-shot CLI (not started by `docker compose up`). Usage:
+  #   docker compose run --rm cli analyze examples/example_portfolio.csv \
+  #     --config examples/config.example.yaml
+  #   # your own files: put portfolio.csv + config.yaml in ./.data, then
+  #   docker compose run --rm cli analyze /data/portfolio.csv \
+  #     --config /data/config.yaml --json /out/result.json
+  cli:
+    # Reuses the image already built for the `web` service (it contains the
+    # same package); never builds or pulls. Build it first with
+    # `docker compose build web` (or `docker compose up --build`).
+    image: portfolio-analyzer-web:latest
+    pull_policy: never
+    entrypoint: ["portfolio-analyzer"]
+    working_dir: /app          # so examples/... resolves (the image default is /app/web)
+    profiles: ["cli"]
+    environment:
+      MPLBACKEND: Agg
+      # OPENFIGI_API_KEY: ""
+    volumes:
+      - ./.data:/data:ro  # your portfolio CSV + config YAML
+      - ./out:/out        # --json output lands here
+
+volumes:
+  pa_jobs:

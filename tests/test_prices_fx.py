@@ -1,0 +1,148 @@
+"""ECB rate, Yahoo fallback and EUR conversion, with the legacy regression."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from portfolio_analyzer.diagnostics import Diagnostics
+from portfolio_analyzer.prices.ecb import EcbFxProvider
+from portfolio_analyzer.prices.fx import eurusd, quote_currency, to_eur
+from portfolio_analyzer.prices.yahoo import YahooProvider
+from portfolio_analyzer.testing.fakes import FakeHttp, FakeYahoo, activate, ecb_route
+from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
+from portfolio_analyzer.testing.universe import FX_KEY, example_market
+
+
+@pytest.fixture(scope="module")
+def scenario() -> ReferenceScenario:
+    return reference_scenario()
+
+
+def series_summary(s: pd.Series) -> dict[str, Any]:
+    """The summary shape stored in the fixture."""
+    v = s.to_numpy(dtype=float)
+    return {
+        "n": len(s),
+        "first_date": pd.Timestamp(s.index[0]).strftime("%Y-%m-%d"),
+        "last_date": pd.Timestamp(s.index[-1]).strftime("%Y-%m-%d"),
+        "sum": float(v.sum()),
+        "sum_sq": float((v * v).sum()),
+        "head": v[:5].tolist(),
+        "tail": v[-5:].tolist(),
+    }
+
+
+# --------------------------------------------------------------- ECB
+def test_ecb_daily_series_parses_the_csv(scenario: ReferenceScenario) -> None:
+    with activate(None, scenario.http):
+        provider = EcbFxProvider()
+        daily = provider.daily()
+        assert daily is not None
+        assert pd.Timestamp(daily.index[0]) == pd.Timestamp("1999-01-04")
+        np.testing.assert_allclose(daily.to_numpy(), scenario.fx.round(4).to_numpy())
+        assert provider.daily() is daily  # memoised
+        assert provider.diagnostics.codes() == []
+
+
+def test_ecb_short_series_is_rejected(scenario: ReferenceScenario) -> None:
+    http = FakeHttp()
+    ecb_route(http, scenario.fx.head(10))
+    with activate(None, http):
+        provider = EcbFxProvider()
+        assert provider.daily() is None
+        assert provider.diagnostics.codes() == ["ecb_unavailable"]
+
+
+def test_ecb_unavailable(scenario: ReferenceScenario) -> None:
+    http = FakeHttp()
+    ecb_route(http, scenario.fx, available=False)
+    with activate(None, http):
+        provider = EcbFxProvider()
+        assert provider.fetch("EURUSD", "max", "1d") is None
+        assert provider.diagnostics.has("ecb_unavailable")
+
+
+# --------------------------------------------------------------- eurusd()
+def test_eurusd_regression_against_the_legacy(
+    scenario: ReferenceScenario, reference: dict[str, Any]
+) -> None:
+    with activate(scenario.yahoo, scenario.http):
+        daily = eurusd("1d", EcbFxProvider(), None)
+        monthly = eurusd("1mo", EcbFxProvider(), None)
+    assert daily is not None and monthly is not None
+    assert series_summary(daily) == pytest.approx(reference["prices"]["fx_eurusd_summary"])
+
+    expected = reference["prices"]["fx_eurusd_monthly"]
+    assert [pd.Timestamp(d).strftime("%Y-%m-%d") for d in monthly.index] == expected["index"]
+    np.testing.assert_allclose(monthly.to_numpy(), expected["values"], rtol=1e-12)
+
+
+def test_eurusd_falls_back_to_yahoo() -> None:
+    market = example_market()
+    fx = market.fx_series(FX_KEY, date(1999, 1, 4), 1.15, 0.08)
+    http = FakeHttp()
+    ecb_route(http, fx, available=False)
+    yahoo_fake = FakeYahoo(market, extra={FX_KEY: fx})
+    d = Diagnostics()
+    with activate(yahoo_fake, http):
+        out = eurusd("1d", EcbFxProvider(), YahooProvider(), d)
+    assert out is not None
+    np.testing.assert_allclose(out.to_numpy(), fx.to_numpy(), rtol=1e-12)
+    assert d.has("fx_fallback_yahoo")
+    assert [c[0] for c in yahoo_fake.calls] == [FX_KEY]
+
+
+def test_eurusd_without_any_source() -> None:
+    assert eurusd("1d", None, None) is None
+
+
+# --------------------------------------------------------------- to_eur()
+def test_to_eur_divides_by_the_rate() -> None:
+    idx = pd.bdate_range("2024-01-01", periods=3)
+    prices = pd.Series([2.0, 2.0, 2.0], index=idx, name="SPY")
+    fx = pd.Series([1.25, 1.25, 1.25], index=idx)
+    out = to_eur(prices, "SPY", fx)
+    assert out is not None
+    assert list(out) == [1.6, 1.6, 1.6] and out.name == "SPY"
+
+
+def test_to_eur_aligns_a_sparser_rate() -> None:
+    idx = pd.bdate_range("2024-01-01", periods=5)
+    prices = pd.Series(2.0, index=idx, name="SPY")
+    fx = pd.Series([1.25], index=pd.DatetimeIndex(["2024-01-03"]))
+    out = to_eur(prices, "SPY", fx)
+    assert out is not None and list(out) == [1.6] * 5  # ffill then bfill, like the legacy
+
+
+def test_to_eur_passes_through_what_it_cannot_convert() -> None:
+    idx = pd.bdate_range("2024-01-01", periods=2)
+    prices = pd.Series(2.0, index=idx, name="X")
+    fx = pd.Series(1.25, index=idx)
+    assert to_eur(prices, "EUNL.DE", fx) is prices  # already EUR
+    assert to_eur(prices, "SPY", fx, enabled=False) is prices
+    assert to_eur(None, "SPY", fx) is None
+
+    d = Diagnostics()
+    seen: set[str] = set()
+    assert to_eur(prices, "X.SW", None, diagnostics=d, seen=seen) is prices
+    assert to_eur(prices, "X.SW", None, diagnostics=d, seen=seen) is prices
+    assert d.codes() == ["fx_unsupported_currency"]  # recorded once per run
+
+    d = Diagnostics()
+    seen = set()
+    assert to_eur(prices, "SPY", None, diagnostics=d, seen=seen) is prices
+    assert to_eur(prices, "IOO", None, diagnostics=d, seen=seen) is prices
+    assert d.codes() == ["fx_missing"]
+
+
+def test_quote_currency_rules() -> None:
+    assert quote_currency("SPY") == "USD"
+    assert quote_currency("EUNL.DE") == "EUR"
+    assert quote_currency("IWVL.L") == "USD"
+    assert quote_currency("IWVL.L", {"IWVL.L": "GBP"}) == "GBP"
+    assert quote_currency("X.SW") == "CHF"

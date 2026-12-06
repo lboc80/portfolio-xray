@@ -1,0 +1,297 @@
+"""ISIN → price ticker resolution.
+
+Positions are keyed by ISIN (§4.1 of the architecture); the Yahoo-style
+ticker is a resolved attribute. :class:`IsinResolver` answers in this order:
+
+1. explicit overrides from the configuration (``instruments.<ISIN>.ticker``),
+   which never trigger a request;
+2. a local JSON cache (``sources.openfigi.cache_file``);
+3. the OpenFIGI mapping API (``POST https://api.openfigi.com/v3/mapping``),
+   choosing the listing on the most preferred exchange and translating the
+   OpenFIGI exchange code into the Yahoo suffix with
+   :mod:`portfolio_analyzer.instruments.exchanges`.
+
+The optional OpenFIGI API key is read from the environment variable named by
+``sources.openfigi.api_key_env``; it is sent as a request header and never
+stored, logged or written to disk. Problems are recorded in a
+:class:`~portfolio_analyzer.diagnostics.Diagnostics` rather than printed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import requests
+
+from portfolio_analyzer.config.models import AppConfig, OpenFigiConfig
+from portfolio_analyzer.diagnostics import Diagnostics
+from portfolio_analyzer.instruments import exchanges
+
+__all__ = [
+    "API_KEY_HEADER",
+    "DEFAULT_PREFERRED_EXCHANGES",
+    "MAX_JOBS_WITHOUT_KEY",
+    "MAX_JOBS_WITH_KEY",
+    "OPENFIGI_MAPPING_URL",
+    "IsinResolver",
+    "overrides_from_config",
+]
+
+OPENFIGI_MAPPING_URL = "https://api.openfigi.com/v3/mapping"
+API_KEY_HEADER = "X-OPENFIGI-APIKEY"
+REQUEST_TIMEOUT_SECONDS = 30
+#: OpenFIGI accepts at most this many jobs per request without an API key.
+MAX_JOBS_WITHOUT_KEY = 10
+#: ... and this many with one.
+MAX_JOBS_WITH_KEY = 100
+#: Exchange codes in order of preference when an ISIN is listed on several.
+DEFAULT_PREFERRED_EXCHANGES: tuple[str, ...] = (
+    "IM",
+    "GY",
+    "GR",
+    "NA",
+    "FP",
+    "LN",
+    "SW",
+    "US",
+    "UN",
+    "UW",
+    "UP",
+)
+
+
+def overrides_from_config(app_config: AppConfig) -> dict[str, str]:
+    """ISIN → ticker for every instrument with an explicit ``ticker``."""
+    return {
+        isin: instrument.ticker
+        for isin, instrument in app_config.instruments.items()
+        if instrument.ticker
+    }
+
+
+class IsinResolver:
+    """Resolve ISINs to Yahoo-style tickers (overrides → cache → OpenFIGI)."""
+
+    def __init__(
+        self,
+        config: OpenFigiConfig,
+        overrides: Mapping[str, str] | None = None,
+        cache_file: Path | None = None,
+        diagnostics: Diagnostics | None = None,
+        preferred_exchanges: Sequence[str] = DEFAULT_PREFERRED_EXCHANGES,
+        environ: Mapping[str, str] | None = None,
+        post: Callable[..., Any] | None = None,
+    ) -> None:
+        self._config = config
+        self._overrides: dict[str, str] = dict(overrides or {})
+        if cache_file is not None:
+            self._cache_file: Path | None = cache_file
+        else:
+            self._cache_file = Path(config.cache_file) if config.cache_file else None
+        self.diagnostics: Diagnostics = diagnostics if diagnostics is not None else Diagnostics()
+        self._rank: dict[str, int] = {}
+        for code in preferred_exchanges:
+            self._rank.setdefault(code.upper(), len(self._rank))
+        self._environ: Mapping[str, str] = environ if environ is not None else os.environ
+        self._post = post
+        self._cache: dict[str, str] = {}
+        self._cache_loaded = False
+
+    # ---------------------------------------------------------------- public
+    @property
+    def cache_file(self) -> Path | None:
+        return self._cache_file
+
+    def resolve(self, isin: str) -> str | None:
+        """Ticker for ``isin`` or ``None`` (with a diagnostic explaining why)."""
+        return self.resolve_many([isin])[isin]
+
+    def resolve_many(self, isins: Iterable[str]) -> dict[str, str | None]:
+        """Resolve several ISINs, querying OpenFIGI in batches for the ones
+        neither overridden nor cached. Every requested ISIN is a key of the
+        result."""
+        result: dict[str, str | None] = {}
+        pending: list[str] = []
+        queued: set[str] = set()
+        for isin in isins:
+            if isin in result or isin in queued:
+                continue
+            override = self._overrides.get(isin)
+            if override is not None:
+                result[isin] = override
+                continue
+            cached = self._load_cache().get(isin)
+            if cached is not None:
+                result[isin] = cached
+                continue
+            if not self._config.enabled:
+                result[isin] = None
+                self.diagnostics.info(
+                    "resolver_disabled",
+                    f"ISIN {isin} has no ticker and OpenFIGI resolution is disabled",
+                    isin=isin,
+                )
+                continue
+            pending.append(isin)
+            queued.add(isin)
+
+        if pending:
+            api_key = self._environ.get(self._config.api_key_env) or None
+            batch_size = MAX_JOBS_WITH_KEY if api_key else MAX_JOBS_WITHOUT_KEY
+            resolved: dict[str, str] = {}
+            for start in range(0, len(pending), batch_size):
+                chunk = pending[start : start + batch_size]
+                answers = self._query(chunk, api_key)
+                result.update(answers)
+                resolved.update({k: v for k, v in answers.items() if v is not None})
+            if resolved:
+                self._store(resolved)
+        return result
+
+    # --------------------------------------------------------------- OpenFIGI
+    def _query(self, isins: Sequence[str], api_key: str | None) -> dict[str, str | None]:
+        """One mapping request for at most a batch of ISINs."""
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers[API_KEY_HEADER] = api_key
+        jobs = [{"idType": "ID_ISIN", "idValue": isin} for isin in isins]
+        post = self._post if self._post is not None else requests.post
+        none: dict[str, str | None] = dict.fromkeys(isins)
+
+        try:
+            response = post(
+                OPENFIGI_MAPPING_URL,
+                json=jobs,
+                headers=headers,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            self._error(f"OpenFIGI request failed: {self._redact(exc, api_key)}", isins)
+            return none
+
+        status = getattr(response, "status_code", None)
+        if status != 200:
+            if status == 429:
+                message = "OpenFIGI rate limit reached (HTTP 429); not retried"
+            else:
+                message = f"OpenFIGI answered HTTP {status}"
+            self._error(message, isins, status=status)
+            return none
+
+        try:
+            payload = response.json()
+        except Exception as exc:
+            self._error(f"OpenFIGI answer is not JSON: {self._redact(exc, api_key)}", isins)
+            return none
+        if not isinstance(payload, list) or len(payload) != len(isins):
+            self._error(
+                f"OpenFIGI answer is malformed: expected a list of {len(isins)} items",
+                isins,
+            )
+            return none
+
+        return {isin: self._select(isin, item) for isin, item in zip(isins, payload, strict=True)}
+
+    def _select(self, isin: str, item: object) -> str | None:
+        """Pick the ticker from one response item, or ``None`` with a diagnostic."""
+        if not isinstance(item, dict):
+            self._error(f"OpenFIGI item for {isin} is malformed", [isin])
+            return None
+        data = item.get("data")
+        if not isinstance(data, list) or not data:
+            reason = item.get("error") or item.get("warning") or "no data"
+            self.diagnostics.warn(
+                "resolver_unresolved",
+                f"ISIN {isin} not resolved by OpenFIGI: {reason}",
+                isin=isin,
+                exchange_codes=[],
+            )
+            return None
+
+        seen: list[str] = []
+        best: tuple[int, str] | None = None
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            code = entry.get("exchCode")
+            symbol = entry.get("ticker")
+            if not isinstance(code, str) or not isinstance(symbol, str) or not symbol:
+                continue
+            seen.append(code)
+            suffix = exchanges.exchange_suffix(code)
+            rank = self._rank.get(code.upper())
+            if suffix is None or rank is None:
+                continue
+            if best is None or rank < best[0]:
+                best = (rank, symbol + suffix)
+        if best is None:
+            self.diagnostics.warn(
+                "resolver_unresolved",
+                f"ISIN {isin} is listed on {', '.join(seen) or 'no'} exchange(s), "
+                "none of them preferred with a known Yahoo suffix",
+                isin=isin,
+                exchange_codes=seen,
+            )
+            return None
+        return best[1]
+
+    def _error(self, message: str, isins: Sequence[str], **context: Any) -> None:
+        self.diagnostics.warn("resolver_error", message, isins=list(isins), **context)
+
+    @staticmethod
+    def _redact(exc: BaseException, api_key: str | None) -> str:
+        text = f"{type(exc).__name__}: {exc}"
+        return text.replace(api_key, "***") if api_key else text
+
+    # ------------------------------------------------------------------ cache
+    def _load_cache(self) -> dict[str, str]:
+        if self._cache_loaded:
+            return self._cache
+        self._cache_loaded = True
+        path = self._cache_file
+        if path is None or not path.exists():
+            return self._cache
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in raw.items()
+            ):
+                raise ValueError("expected a JSON object mapping ISIN to ticker")
+        except (OSError, ValueError) as exc:
+            self.diagnostics.warn(
+                "resolver_cache_ignored",
+                f"Ignoring unreadable ticker cache {path}: {exc}",
+                path=str(path),
+            )
+            return self._cache
+        self._cache = dict(raw)
+        return self._cache
+
+    def _store(self, resolved: Mapping[str, str]) -> None:
+        cache = self._load_cache()
+        cache.update(resolved)
+        path = self._cache_file
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix=path.name, suffix=".tmp", dir=path.parent)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(dict(sorted(cache.items())), fh, indent=2, sort_keys=True)
+                    fh.write("\n")
+                os.replace(tmp_name, path)
+            except BaseException:
+                Path(tmp_name).unlink(missing_ok=True)
+                raise
+        except OSError as exc:
+            self.diagnostics.warn(
+                "resolver_cache_write_failed",
+                f"Could not write ticker cache {path}: {exc}",
+                path=str(path),
+            )

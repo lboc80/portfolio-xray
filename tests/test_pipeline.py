@@ -1,0 +1,129 @@
+"""End-to-end regression: the ported pipeline, run under the reference
+scenario fakes, reproduces the numbers the legacy script produced.
+
+This is the Phase 3 integration test ("3.6"): every module exercised here was
+already regression-tested in isolation; this test proves the wiring between
+them is correct too.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from portfolio_analyzer.config import AppConfig
+from portfolio_analyzer.pipeline import run_analysis
+from portfolio_analyzer.testing.fakes import activate
+from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
+from tests.reference_shapes import to_series
+
+
+@pytest.fixture(scope="module")
+def scenario() -> ReferenceScenario:
+    return reference_scenario()
+
+
+@pytest.fixture(scope="module")
+def analysis(scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path) -> Any:
+    with activate(scenario.yahoo, scenario.http):
+        return run_analysis(
+            example_config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of
+        )
+
+
+def test_portfolio_and_totals(analysis: Any, reference: dict[str, Any]) -> None:
+    assert (
+        analysis.as_of == reference["meta"]["as_of"]
+        or str(analysis.as_of) == reference["meta"]["as_of"]
+    )
+    assert analysis.total_value == pytest.approx(reference["portfolio"]["total_value"])
+    assert analysis.values == pytest.approx(reference["portfolio"]["etf_values"])
+    assert analysis.bond_values == pytest.approx(reference["portfolio"]["bond_values"])
+    assert {k: list(v) for k, v in analysis.bounds.items()} == reference["bounds"]
+
+
+def test_mean_variance(analysis: Any, reference: dict[str, Any]) -> None:
+    ref = reference["mean_variance"]
+    mv = analysis.mean_variance
+    assert mv.weights == pytest.approx(ref["weights"], abs=1e-6)
+    assert [mv.expected_return, mv.expected_vol, mv.sharpe] == pytest.approx(
+        ref["performance"], rel=1e-6
+    )
+
+
+def test_black_litterman(analysis: Any, reference: dict[str, Any]) -> None:
+    ref = reference["black_litterman"]
+    bl = analysis.black_litterman
+    assert bl.weights == pytest.approx(ref["weights"], abs=1e-6)
+    assert [bl.expected_return, bl.expected_vol, bl.sharpe] == pytest.approx(
+        ref["performance"], rel=1e-6
+    )
+    mu_bl = to_series(ref["mu_bl"])
+    np.testing.assert_allclose(
+        bl.mu_bl.sort_index().to_numpy(), mu_bl.sort_index().to_numpy(), atol=1e-9
+    )
+    # prior_weights depends on mark-to-market current values (a real bug once
+    # sent every position through the broker-price fallback silently): pin it
+    # down explicitly rather than relying on mu_bl alone to catch a mismatch.
+    prior_weights = to_series(ref["prior_weights"])
+    np.testing.assert_allclose(
+        bl.prior_weights.sort_index().to_numpy(),
+        prior_weights.sort_index().to_numpy(),
+        rtol=1e-6,
+    )
+    pi = to_series(ref["pi"])
+    np.testing.assert_allclose(bl.pi.sort_index().to_numpy(), pi.sort_index().to_numpy(), rtol=1e-6)
+
+
+def test_fixed_income(analysis: Any, reference: dict[str, Any]) -> None:
+    (ref_bond,) = reference["fixed_income"]["bonds"]
+    (bond,) = analysis.bonds
+    assert bond.isin == ref_bond["isin"]
+    assert bond.ytm == pytest.approx(ref_bond["ytm"], abs=1e-6)
+    assert bond.modified_duration == pytest.approx(ref_bond["modified_duration"], rel=1e-6)
+
+
+def test_risk_decomposition(analysis: Any, reference: dict[str, Any]) -> None:
+    assert analysis.portfolio_vol == pytest.approx(reference["risk"]["portfolio_vol"], rel=1e-6)
+    assert analysis.diversification["enb"] == pytest.approx(
+        reference["risk"]["diversification"]["enb"], rel=1e-6
+    )
+
+
+def test_currency_exposure(analysis: Any, reference: dict[str, Any]) -> None:
+    assert analysis.currency_metrics["usd_pct"] == pytest.approx(
+        reference["currency"]["metrics"]["usd_pct"], rel=1e-6
+    )
+
+
+def test_factor_beta(analysis: Any, reference: dict[str, Any]) -> None:
+    assert analysis.factor_beta == pytest.approx(reference["factors"]["factor_beta"], rel=1e-2)
+
+
+def test_stress(analysis: Any, reference: dict[str, Any]) -> None:
+    all_results = (
+        reference["stress"]["historical_results"] + reference["stress"]["parametric_results"]
+    )
+    worst_ref = min(r["Perdita %"] for r in all_results)
+    worst_got = min(r.loss_pct for r in analysis.stress.historical + analysis.stress.parametric)
+    assert worst_got == pytest.approx(worst_ref, rel=1e-6)
+
+
+def test_monte_carlo(analysis: Any, reference: dict[str, Any]) -> None:
+    for method in ("gbm", "bootstrap", "multivariate"):
+        got = analysis.monte_carlo.summaries[method]
+        ref = reference["monte_carlo"]["simulations"][method]
+        for p in (5, 50, 95):
+            assert got.percentiles[p] == pytest.approx(ref["percentiles"][str(p)], rel=1e-6)
+
+
+def test_frontier(analysis: Any, reference: dict[str, Any]) -> None:
+    _ret, _vol, sharpe = analysis.frontier.current
+    assert sharpe == pytest.approx(reference["frontier"]["current"]["sharpe"], rel=1e-6)
+    assert analysis.frontier.points.max_sharpe is not None
+    assert analysis.frontier.points.max_sharpe.sharpe == pytest.approx(
+        reference["frontier"]["max_sharpe"]["sharpe"], rel=1e-6
+    )
