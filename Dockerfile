@@ -35,7 +35,7 @@ FROM python:3.12-slim AS runtime
 
 LABEL org.opencontainers.image.title="portfolio-analyzer" \
       org.opencontainers.image.description="Broker-agnostic portfolio analysis: allocation, risk, stress, Monte Carlo" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 
 # Matplotlib is a dependency (charts land in the report layer); it needs no
 # extra system libraries when rendering to a non-interactive backend, set
