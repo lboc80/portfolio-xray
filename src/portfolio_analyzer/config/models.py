@@ -27,6 +27,7 @@ __all__ = [
     "BondConfig",
     "BondKind",
     "BoundsMode",
+    "EtfCompareSource",
     "FactorShock",
     "FactorsConfig",
     "FrontierConfig",
@@ -107,6 +108,14 @@ class SsgaSource(_SourceBase):
     """Ticker as in the SPDR download link, e.g. ``spy5-gy``."""
 
 
+class EtfCompareSource(_SourceBase):
+    """Holdings from the etfcompare.eu fund API, looked up by ISIN."""
+
+    type: Literal["etfcompare"] = "etfcompare"
+    isin: Isin | None = None
+    """Fund ISIN; omitted, the instrument's own ISIN is used."""
+
+
 class StaticHolding(_Model):
     name: str
     country: str
@@ -135,7 +144,7 @@ class MixSource(_SourceBase):
 
 
 HoldingsSource = Annotated[
-    IsharesSource | XtrackersSource | SsgaSource | StaticSource | MixSource,
+    IsharesSource | XtrackersSource | SsgaSource | EtfCompareSource | StaticSource | MixSource,
     Field(discriminator="type"),
 ]
 MixPart.model_rebuild()

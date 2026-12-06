@@ -558,6 +558,7 @@ def run_lookthrough(
             get=get,
             now=now,
             reject_countries=instrument.holdings_reject_countries if instrument else (),
+            use_default_chain=True,
             diagnostics=diag,
         )
         funds.append(FundInput(ticker, value, held))

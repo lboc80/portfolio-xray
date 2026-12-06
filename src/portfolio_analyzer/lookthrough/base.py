@@ -64,3 +64,6 @@ class Fetched:
 
     table: HoldingsTable
     as_of: str | None = None
+    note: str | None = None
+    """``direct``/``proxy``/``partial`` when the source itself knows (used
+    when the configuration does not set one)."""

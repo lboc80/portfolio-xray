@@ -10,6 +10,9 @@ sources in order.
    same source. A rejected or failed source falls through to the next.
 4. No source delivers: the fund is reported as unavailable, never guessed.
 
+An instrument with no configured source is looked up by ISIN in
+:data:`DEFAULT_CHAIN` when the caller asks for it (``use_default_chain``).
+
 Failures are collected in ``diagnostics``; nothing is printed.
 """
 
@@ -25,7 +28,7 @@ from typing import Literal
 
 import pandas as pd
 
-from portfolio_analyzer.config.models import HoldingsSource, StaticSource
+from portfolio_analyzer.config.models import EtfCompareSource, HoldingsSource, StaticSource
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.lookthrough.base import RESIDUAL_COLUMN, HttpGet, SourceError
 from portfolio_analyzer.lookthrough.issuers import fetch_source, local_file
@@ -33,6 +36,7 @@ from portfolio_analyzer.lookthrough.normalize import company_key
 from portfolio_analyzer.prices.http import http_get
 
 __all__ = [
+    "DEFAULT_CHAIN",
     "TURNOVER_LIMIT",
     "FundHoldings",
     "HoldingsCache",
@@ -44,6 +48,10 @@ TURNOVER_LIMIT = 0.8
 """Largest accepted change versus the previous download of the same source,
 as the half-sum of absolute weight differences per company (0 = identical,
 1 = disjoint): a bigger one is almost surely the wrong file."""
+
+DEFAULT_CHAIN: tuple[HoldingsSource, ...] = (EtfCompareSource(),)
+"""Sources tried for an instrument that configures none (the fund's own ISIN
+is looked up)."""
 
 _TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
 _MISSING = "N/D: exact issuer file required in holdings/"
@@ -73,6 +81,7 @@ class _Cached:
     frame: pd.DataFrame
     as_of: str | None
     stored_at: datetime
+    note: str | None = None
 
 
 class HoldingsCache:
@@ -112,10 +121,16 @@ class HoldingsCache:
             frame[RESIDUAL_COLUMN] = frame[RESIDUAL_COLUMN].str.lower() == "true"
         except (OSError, ValueError, KeyError):
             return None
-        return _Cached(frame, meta.get("as_of") or None, stored_at)
+        return _Cached(frame, meta.get("as_of") or None, stored_at, meta.get("note") or None)
 
     def store(
-        self, isin: str, index: int, spec: str, frame: pd.DataFrame, as_of: str | None
+        self,
+        isin: str,
+        index: int,
+        spec: str,
+        frame: pd.DataFrame,
+        as_of: str | None,
+        note: str | None = None,
     ) -> None:
         """Write the entry; a cache that cannot be written is not an error."""
         csv_path, meta_path = self._paths(isin, index)
@@ -125,6 +140,7 @@ class HoldingsCache:
             meta = {
                 "spec": spec,
                 "as_of": as_of or "",
+                "note": note or "",
                 "stored_at": self.now().strftime(_TIMESTAMP_FORMAT),
             }
             meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -162,9 +178,13 @@ def holdings_for_instrument(
     get: HttpGet = http_get,
     now: Callable[[], datetime] = datetime.now,
     reject_countries: Sequence[str] = (),
+    use_default_chain: bool = False,
     diagnostics: Diagnostics | None = None,
 ) -> FundHoldings:
-    """The holdings of ``ticker`` (``isin`` names its cache files)."""
+    """The holdings of ``ticker`` (``isin`` names its cache files).
+
+    ``sources`` empty and ``use_default_chain``: the fund is looked up by its
+    ISIN in :data:`DEFAULT_CHAIN` instead of being reported as unavailable."""
     diag = diagnostics if diagnostics is not None else Diagnostics()
 
     manual = local_file.find(holdings_dir, ticker, isin)
@@ -186,6 +206,8 @@ def holdings_for_instrument(
                 file=manual.name,
             )
 
+    if not sources and use_default_chain:
+        sources = DEFAULT_CHAIN
     if not sources:
         diag.warn("holdings_unavailable", f"{ticker}: {_MISSING}", ticker=ticker)
         return FundHoldings(None, _MISSING, None, "N/D", "missing")
@@ -201,9 +223,11 @@ def holdings_for_instrument(
             hit = cache.load(isin, index, spec)
             if hit is not None:
                 as_of = hit.as_of or hit.stored_at.strftime("%Y-%m-%d")
-                return FundHoldings(hit.frame, f"{label} (cache)", as_of, note, "cache")
+                return FundHoldings(
+                    hit.frame, f"{label} (cache)", as_of, note or hit.note or "", "cache"
+                )
         try:
-            fetched = fetch_source(source, get)
+            fetched = fetch_source(source, get, isin)
             frame = fetched.table.with_residual()
             local_file.check_countries(frame, reject_countries)
             if not is_static:
@@ -215,9 +239,13 @@ def holdings_for_instrument(
                             f"{change:.0%} of the holdings differ from the previous file: "
                             "probably the wrong fund"
                         )
-                cache.store(isin, index, spec, frame, fetched.as_of)
+                cache.store(isin, index, spec, frame, fetched.as_of, fetched.note)
             return FundHoldings(
-                frame, label, fetched.as_of, note, "static" if is_static else "download"
+                frame,
+                label,
+                fetched.as_of,
+                note or fetched.note or "",
+                "static" if is_static else "download",
             )
         except Exception as exc:
             errors.append(f"{label}: {str(exc)[:120]}")
