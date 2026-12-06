@@ -5,7 +5,7 @@
    "examples/example_portfolio.csv": "c8384293db6f049cdd804a29ea876a3e5352a0e55f057a2ef4257cd8b16287c7",
    "legacy/portfolio_full_suite_analysis.py": "f13e73d6d945adef17b216e5f0989c301ea24a6bef2781c4dde36cc3f9bd72a4",
    "src/portfolio_analyzer/testing/synthetic.py": "c2a3dbb259ac12a977255225de13c9290e3139a90cca8849eac44d5e3d49ff9e",
-   "src/portfolio_analyzer/testing/universe.py": "7712f61039c97b4b10743a8493c2b21db1723c5f5bf25fb556ee7c11d665db86",
+   "src/portfolio_analyzer/testing/universe.py": "df3a70b6ad100e39101ffcfea1d409f045cfa86150221f57018f414e32040fc0",
    "src/portfolio_analyzer/testing/scenario.py": "6c97a95724754c4de9d62f1d7d99f2113ca7e603a64689fe1ac29093989ac719",
    "src/portfolio_analyzer/testing/fakes.py": "d635cca7d071e89a1bfe996318d2863205fd1ee37bfec4f751ec79c80740f9e9",
    "src/portfolio_analyzer/testing/issuer_fakes.py": "d1ff5e85e48b0cde175f5b4e12e2a159db8a803eef014d8c843673dedd88767d",
@@ -544,7 +544,7 @@
    "peggiore_tipo": "storico",
    "peggiore_pct": -0.41001050637377384,
    "peggiore_eur": -50841.30279034796,
-   "media_pct": -0.2043294145195955,
+   "media_pct": -0.20433955718914007,
    "media_storici_pct": -0.2657025868090023,
    "stress_scoperti": {}
   },
@@ -71718,6 +71718,21 @@
    "XEON.DE": 0.0,
    "IS3Q.DE": 0.941
   },
+  "factor_sensitivities": {
+   "Shock tech/AI (-30% Nasdaq)": {
+    "gamma": {
+     "EUNL.DE": 0.0,
+     "SXR8.DE": -0.016,
+     "IS3N.DE": 0.02,
+     "XMEU.DE": -0.008,
+     "IUSN.DE": -0.046,
+     "QDVE.DE": 0.084,
+     "XEON.DE": 0.0,
+     "IS3Q.DE": -0.01
+    },
+    "factor_beta": 1.3198407205003886
+   }
+  },
   "historical_results": [
    {
     "Scenario": "Crisi finanziaria 2008",
@@ -71869,32 +71884,32 @@
    {
     "Scenario": "Shock tech/AI (-30% Nasdaq)",
     "Tipo": "parametrico",
-    "Perdita \u20ac": -12276.53214,
-    "Perdita %": -0.0990042914516129,
-    "Valore dopo": 111723.46786,
+    "Perdita \u20ac": -12282.82059511763,
+    "Perdita %": -0.09905500479933572,
+    "Valore dopo": 111717.17940488236,
     "_dett": {
      "EUNL.DE": [
       -0.12,
       "beta"
      ],
      "SXR8.DE": [
-      -0.12539999999999998,
+      -0.12313409418336073,
       "beta"
      ],
      "IS3N.DE": [
-      -0.13392,
+      -0.13675238227079908,
       "beta"
      ],
      "XMEU.DE": [
-      -0.1086,
+      -0.10746704709168038,
       "beta"
      ],
      "IUSN.DE": [
-      -0.13932,
+      -0.13280552077716215,
       "beta"
      ],
      "QDVE.DE": [
-      -0.15444,
+      -0.16633600553735609,
       "beta"
      ],
      "XEON.DE": [
@@ -71902,7 +71917,7 @@
       "beta"
      ],
      "IS3Q.DE": [
-      -0.11291999999999999,
+      -0.11150380886460046,
       "beta"
      ],
      "BTP VALORE GIU27": [
@@ -77432,7 +77447,7 @@
    "peggiore_tipo": "storico",
    "peggiore_pct": -0.41001050637377384,
    "peggiore_eur": -50841.30279034796,
-   "media_pct": -0.2043294145195955,
+   "media_pct": -0.20433955718914007,
    "media_storici_pct": -0.2657025868090023,
    "stress_scoperti": {},
    "vol_equity": 0.14304614132798532,

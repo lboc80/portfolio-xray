@@ -140,7 +140,13 @@ def test_parametric_stress_scenarios_match_legacy(
         assert (s.market_shock, s.rate_shock_bps, s.extra) == (
             ls["shock_mercato"],
             ls["shock_tassi_bps"],
-            ls["extra"],
+            ls.get("extra", {}),
+        )
+        factor = ls.get("fattore")
+        assert (
+            (s.factor.ticker, s.factor.shock) == (factor["ticker"], factor["shock"])
+            if (factor)
+            else s.factor is None
         )
 
 

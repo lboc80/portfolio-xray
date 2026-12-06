@@ -275,16 +275,15 @@ model:
         end: 2022-10-12
         rate_shock_bps: 250
         description: "2022 sell-off: inflation, rising rates, growth down"
-    parametric:                       # hypothetical: beta x market shock + per-instrument extras
+    parametric:                       # hypothetical: beta x market shock (+ estimated factor shock)
       - name: Tech/AI shock (-30% Nasdaq)
         market_shock: -0.12
         rate_shock_bps: 0
-        extra: {QDVE.DE: -0.25, IS3Q.DE: 0.03}
+        factor: {ticker: QQQ, shock: -0.30}   # sensitivities estimated: 5y weekly, purged of the market
         description: "[hypothetical] AI bubble bursts: Nasdaq -30%, market -12%"
       - name: Moderate stagflation
         market_shock: -0.15
         rate_shock_bps: 150
-        extra: {IS3Q.DE: 0.05, IS3N.DE: -0.05}
         description: "[hypothetical] Weak growth with persistent inflation"
   factors:
     market_proxy: ACWI

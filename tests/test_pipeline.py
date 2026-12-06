@@ -155,3 +155,16 @@ def test_mean_variance_net_of_tax(analysis: Any, reference: dict[str, Any]) -> N
     assert net.tax_rate == pytest.approx(ref["tax_rates"])
     assert analysis.mean_variance.diagnostics.has("mv_on_constraints")
     assert len(analysis.mean_variance.corners) == len(reference["mean_variance"]["corners"])
+
+
+def test_pipeline_without_views_uses_the_prior(
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+) -> None:
+    """With no Black-Litterman views the posterior is the prior (the library
+    cannot be instantiated without views): the run must not fail."""
+    config = example_config.model_copy(update={"views": []})
+    with activate(scenario.yahoo, scenario.http):
+        result = run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
+    bl = result.black_litterman
+    assert bl.view_diagnostics == []
+    assert list(bl.mu_bl) == pytest.approx(list(bl.pi))

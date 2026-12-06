@@ -80,8 +80,10 @@ from portfolio_analyzer.risk.montecarlo import (
 )
 from portfolio_analyzer.risk.rolling import RollingWindow, rolling_metrics
 from portfolio_analyzer.risk.stress import (
+    FactorSensitivities,
     StressResult,
     estimate_betas,
+    estimate_factor_sensitivities,
     historical_replay,
     run_historical,
     run_parametric,
@@ -115,6 +117,8 @@ class StressSection:
     betas: dict[str, float]
     historical: list[StressResult]
     parametric: list[StressResult]
+    factor_sensitivities: dict[str, FactorSensitivities]
+    """Per parametric scenario name, for scenarios that carry a factor shock."""
 
 
 @dataclass(frozen=True)
@@ -728,13 +732,35 @@ def _run_stress(
         tickers, market_series, proxy_series, fallback_series, beta_fallback, cash_like, diagnostics
     )
 
+    factor_sensitivities: dict[str, FactorSensitivities] = {}
+    for scenario in stress_cfg.parametric:
+        if scenario.factor is None:
+            continue
+        factor_sensitivities[scenario.name] = estimate_factor_sensitivities(
+            tickers,
+            market_series,
+            fetcher.get(scenario.factor.ticker, period="5y", interval="1wk"),
+            proxy_series,
+            fallback_series,
+            cash_like,
+            scenario.factor.ticker,
+            diagnostics,
+        )
+
     bond_durations = {b.isin: b.modified_duration for b in bonds}
     bond_names = {b.isin: b.config.name for b in bonds}
     historical = run_historical(
         stress_cfg.historical, replay, values, bond_vals, bond_durations, bond_names, total_value
     )
     parametric = run_parametric(
-        stress_cfg.parametric, betas, values, bond_vals, bond_durations, bond_names, total_value
+        stress_cfg.parametric,
+        betas,
+        values,
+        bond_vals,
+        bond_durations,
+        bond_names,
+        total_value,
+        factor_sensitivities,
     )
     return StressSection(
         replay=replay,
@@ -742,6 +768,7 @@ def _run_stress(
         betas=betas,
         historical=historical,
         parametric=parametric,
+        factor_sensitivities=factor_sensitivities,
     )
 
 

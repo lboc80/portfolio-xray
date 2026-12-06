@@ -22,13 +22,15 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.config.models import HistoricalScenario, ParametricScenario
+from portfolio_analyzer.config.models import FactorShock, HistoricalScenario, ParametricScenario
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.prices.base import Interval, Period
 from portfolio_analyzer.prices.cleaning import remove_transient_spikes
 from portfolio_analyzer.prices.resample import cut_and_resample
 from portfolio_analyzer.risk.stress import (
+    FactorSensitivities,
     estimate_betas,
+    estimate_factor_sensitivities,
     historical_replay,
     run_historical,
     run_parametric,
@@ -132,6 +134,9 @@ def _parametric_scenarios(reference: dict[str, Any]) -> list[ParametricScenario]
                 name=name,
                 market_shock=s["shock_mercato"],
                 rate_shock_bps=s["shock_tassi_bps"],
+                factor=FactorShock(ticker=s["fattore"]["ticker"], shock=s["fattore"]["shock"])
+                if s.get("fattore")
+                else None,
                 extra=dict(s.get("extra", {})),
                 description=s["descr"],
             )
@@ -223,6 +228,60 @@ def test_estimate_betas_matches_the_legacy(
         assert round(betas[t], 3) == pytest.approx(ref_betas[t], abs=1e-9)
 
 
+def test_estimate_factor_sensitivities_matches_the_legacy(
+    scenario: ReferenceScenario, reference: dict[str, Any]
+) -> None:
+    market_series = _direct(scenario, MARKET_PROXY, "5y", "1wk")
+    proxy_series = {}
+    fallback_series = {}
+    for t in TICKERS:
+        proxy = PROXIES.get(t)
+        proxy_series[t] = _direct(scenario, proxy or t, "5y", "1wk")
+        fallback = FALLBACKS.get(t)
+        fallback_series[t] = _direct(scenario, fallback, "5y", "1wk") if fallback else None
+
+    for name, ref in reference["stress"]["factor_sensitivities"].items():
+        ticker = reference["stress"]["parametric_scenarios"][name]["fattore"]["ticker"]
+        got = estimate_factor_sensitivities(
+            TICKERS,
+            market_series,
+            _direct(scenario, ticker, "5y", "1wk"),
+            proxy_series,
+            fallback_series,
+            cash_like=CASH_LIKE,
+            factor_name=ticker,
+        )
+        assert got.factor_beta == pytest.approx(ref["factor_beta"], rel=1e-9)
+        for t in TICKERS:
+            assert got.gamma[t] == pytest.approx(ref["gamma"][t], abs=1e-9)
+        assert got.gamma["XEON.DE"] == 0.0
+
+
+def test_missing_factor_series_means_no_sector_shock() -> None:
+    diagnostics = Diagnostics()
+    got = estimate_factor_sensitivities(
+        ["A", "B"], None, None, {}, {}, factor_name="QQQ", diagnostics=diagnostics
+    )
+    assert got.factor_beta is None and got.gamma == {"A": 0.0, "B": 0.0}
+    assert diagnostics.has("stress_factor_unavailable")
+
+    scenario = ParametricScenario(
+        name="s", market_shock=-0.1, factor=FactorShock(ticker="QQQ", shock=-0.3)
+    )
+    (res,) = run_parametric([scenario], {"A": 1.0}, {"A": 100.0}, {}, {}, {}, 100.0, {"s": got})
+    assert res.loss_pct == pytest.approx(-0.1)
+
+
+def test_factor_shock_is_the_part_beyond_the_market() -> None:
+    scenario = ParametricScenario(
+        name="s", market_shock=-0.1, factor=FactorShock(ticker="QQQ", shock=-0.3)
+    )
+    sens = {"s": FactorSensitivities({"A": 0.5}, 1.2)}
+    (res,) = run_parametric([scenario], {"A": 1.0}, {"A": 100.0}, {}, {}, {}, 100.0, sens)
+    # beta*market + gamma*(factor - bf*market) = -0.1 + 0.5*(-0.3 + 0.12)
+    assert res.loss_pct == pytest.approx(-0.1 + 0.5 * (-0.3 + 1.2 * 0.1))
+
+
 # --------------------------------------------------------------- results
 def test_run_historical_and_parametric_match_the_legacy(reference: dict[str, Any]) -> None:
     bond = reference["fixed_income"]["bonds"][0]
@@ -242,6 +301,10 @@ def test_run_historical_and_parametric_match_the_legacy(reference: dict[str, Any
         for scen, row in reference["stress"]["replay"].items()
     }
     betas = reference["stress"]["betas"]
+    sensitivities = {
+        name: FactorSensitivities(ref["gamma"], ref["factor_beta"])
+        for name, ref in reference["stress"]["factor_sensitivities"].items()
+    }
 
     historical_scenarios = _historical_scenarios(reference)
     parametric_scenarios = _parametric_scenarios(reference)
@@ -263,6 +326,7 @@ def test_run_historical_and_parametric_match_the_legacy(reference: dict[str, Any
         bond_durations,
         bond_names,
         total_value,
+        sensitivities,
     )
 
     ref_hist = {r["Scenario"]: r for r in reference["stress"]["historical_results"]}

@@ -27,6 +27,7 @@ __all__ = [
     "BondConfig",
     "BondKind",
     "BoundsMode",
+    "FactorShock",
     "FactorsConfig",
     "FrontierConfig",
     "FrontierScenario",
@@ -272,12 +273,24 @@ class HistoricalScenario(_Model):
     description: str = ""
 
 
+class FactorShock(_Model):
+    ticker: str
+    """Yahoo ticker of the factor index (e.g. ``QQQ`` for tech/growth)."""
+    shock: float
+    """Total shock of the factor index; the part beyond ``beta * market_shock``
+    is applied through each instrument's estimated sensitivity."""
+
+
 class ParametricScenario(_Model):
     name: str
     market_shock: float
     rate_shock_bps: int = 0
+    factor: FactorShock | None = None
+    """Optional sector/factor shock on top of the market shock. Each
+    instrument's sensitivity is estimated by regression (5 years, weekly,
+    factor purged of the market), so nothing is written per instrument."""
     extra: dict[str, float] = {}
-    """Instrument → additional shock on top of ``beta * market_shock``."""
+    """Instrument → additional shock on top of the market and factor shocks."""
     description: str = ""
 
 

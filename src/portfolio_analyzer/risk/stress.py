@@ -36,9 +36,11 @@ from portfolio_analyzer.config.models import HistoricalScenario, ParametricScena
 from portfolio_analyzer.diagnostics import Diagnostics
 
 __all__ = [
+    "FactorSensitivities",
     "StressResult",
     "covers_start",
     "estimate_betas",
+    "estimate_factor_sensitivities",
     "historical_replay",
     "period_change",
     "price_change_for_shock",
@@ -213,6 +215,94 @@ def estimate_betas(
     return beta
 
 
+@dataclass(frozen=True)
+class FactorSensitivities:
+    """Result of :func:`estimate_factor_sensitivities`: ``gamma[t]`` is the
+    sensitivity of ``t`` to the factor purged of the market, ``factor_beta``
+    the factor's own beta to the market (``None`` when the factor or market
+    series is unavailable, in which case every ``gamma`` is 0)."""
+
+    gamma: dict[str, float]
+    factor_beta: float | None
+
+
+def _weekly_log_returns(series: pd.Series) -> pd.Series:
+    r = cast(pd.Series, np.log(series / series.shift(1))).dropna()
+    r.index = pd.to_datetime(r.index).to_period("W")
+    return r.groupby(level=0).sum()
+
+
+def estimate_factor_sensitivities(
+    tickers: Sequence[str],
+    market_series: pd.Series | None,
+    factor_series: pd.Series | None,
+    proxy_series: Mapping[str, pd.Series | None],
+    fallback_series: Mapping[str, pd.Series | None],
+    cash_like: Collection[str] = (),
+    factor_name: str = "factor",
+    diagnostics: Diagnostics | None = None,
+) -> FactorSensitivities:
+    """Sensitivity of each ticker to a sector factor purged of the market
+    (legacy ``_st_stima_fattore``): ``r_t = a + b*r_mkt + g*e_f`` with
+    ``e_f = r_factor - bf*r_mkt``, weekly log returns over 5 years; ``g`` is
+    rounded to three decimals.
+
+    Cash-like tickers get 0. A ticker with no series or fewer than 52
+    overlapping weeks gets 0 and a ``stress_factor_fallback`` diagnostic. If
+    the market or factor series is missing, every sensitivity is 0,
+    ``factor_beta`` is ``None`` and ``stress_factor_unavailable`` is recorded.
+    """
+    diag = Diagnostics() if diagnostics is None else diagnostics
+    if market_series is None or factor_series is None:
+        diag.warn(
+            "stress_factor_unavailable",
+            f"{factor_name}/market series unavailable: sector shock not applied.",
+            factor=factor_name,
+        )
+        return FactorSensitivities(dict.fromkeys(tickers, 0.0), None)
+
+    base = pd.concat(
+        [_weekly_log_returns(factor_series), _weekly_log_returns(market_series)],
+        axis=1,
+        keys=["f", "m"],
+    ).dropna()
+    f_arr = base["f"].to_numpy(dtype=float)
+    m_arr = base["m"].to_numpy(dtype=float)
+    cov_matrix = np.cov(f_arr, m_arr)
+    bf = float(cov_matrix[0, 1] / cov_matrix[1, 1])
+    base["e"] = f_arr - bf * m_arr
+
+    gamma: dict[str, float] = {}
+    for t in tickers:
+        if t in cash_like:
+            gamma[t] = 0.0
+            continue
+        s = proxy_series.get(t)
+        if s is None or len(s) < _MIN_WEEKS:
+            s = fallback_series.get(t)
+        if s is None:
+            gamma[t] = 0.0
+            diag.warn(
+                "stress_factor_fallback",
+                f"{t}: no series, {factor_name} sensitivity set to 0.",
+                ticker=t,
+            )
+            continue
+        d = pd.concat([_weekly_log_returns(s).rename("r"), base[["m", "e"]]], axis=1).dropna()
+        if len(d) < _MIN_WEEKS:
+            gamma[t] = 0.0
+            diag.warn(
+                "stress_factor_fallback",
+                f"{t}: short history, {factor_name} sensitivity set to 0.",
+                ticker=t,
+            )
+            continue
+        x = np.column_stack([np.ones(len(d)), d["m"], d["e"]])
+        coef = np.linalg.lstsq(x, d["r"].to_numpy(), rcond=None)[0]
+        gamma[t] = round(float(coef[2]), 3)
+    return FactorSensitivities(gamma, bf)
+
+
 def price_change_for_shock(duration: float, shock_bps: float) -> float:
     """Linear price change for a parallel rate shock of ``shock_bps`` basis
     points, convexity ignored (legacy ``_st_perdita_bond``).
@@ -288,17 +378,36 @@ def run_parametric(
     bond_durations: Mapping[str, float],
     bond_names: Mapping[str, str],
     total_value: float,
+    factor_sensitivities: Mapping[str, FactorSensitivities] | None = None,
 ) -> list[StressResult]:
-    """Apply beta-scaled market shocks (plus per-instrument extra shocks) to
-    the portfolio (legacy ``_st_esegui_parametrici``). Parametric scenarios
-    never report proxies (``proxies_used`` is always empty), matching the
-    legacy hard-coding."""
+    """Apply beta-scaled market shocks, the estimated sector-factor shock and
+    per-instrument extra shocks to the portfolio (legacy
+    ``_st_esegui_parametrici``).
+
+    ``factor_sensitivities[scenario.name]`` comes from
+    :func:`estimate_factor_sensitivities` for the scenario's factor; the part
+    of the factor shock not explained by the market is
+    ``factor.shock - bf * market_shock`` and each ticker takes ``gamma`` times
+    that. A scenario whose factor could not be estimated (``factor_beta`` is
+    ``None``) is market-only. Parametric scenarios never report proxies.
+    """
+    sens = factor_sensitivities or {}
     results: list[StressResult] = []
     for scenario in scenarios:
         loss = 0.0
         detail: dict[str, tuple[float, str]] = {}
+        gamma: Mapping[str, float] = {}
+        factor_extra = 0.0
+        found = sens.get(scenario.name)
+        if scenario.factor is not None and found is not None and found.factor_beta is not None:
+            gamma = found.gamma
+            factor_extra = scenario.factor.shock - found.factor_beta * scenario.market_shock
         for t, v in values.items():
-            shock = betas[t] * scenario.market_shock + scenario.extra.get(t, 0.0)
+            shock = (
+                betas[t] * scenario.market_shock
+                + gamma.get(t, 0.0) * factor_extra
+                + scenario.extra.get(t, 0.0)
+            )
             loss += v * shock
             detail[t] = (shock, "beta")
         for isin, v in bond_values.items():

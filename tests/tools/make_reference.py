@@ -501,11 +501,17 @@ def build_reference(module: ModuleType, ctx: dict[str, Any]) -> dict[str, Any]:
     param_rows = m._st_esegui_parametrici(etf_vals, bond_vals, betas, total, bonds_by_isin)
     with contextlib.redirect_stdout(io.StringIO()):
         uncovered = m._st_stampa_fonti(replay, etf_vals)
+    factors_est = {}
+    for scen_name, scen in m.ST_SCENARI_PARAMETRICI.items():
+        if scen.get("fattore"):
+            gam, bf = m._st_stima_fattore(tickers, scen["fattore"]["ticker"])
+            factors_est[scen_name] = {"gamma": gam, "factor_beta": bf}
     ref["stress"] = {
         "historical_scenarios": m.ST_SCENARI_STORICI,
         "parametric_scenarios": m.ST_SCENARI_PARAMETRICI,
         "replay": {s: {t: list(v) for t, v in d.items()} for s, d in replay.items()},
         "betas": betas,
+        "factor_sensitivities": factors_est,
         "historical_results": hist_rows,
         "parametric_results": param_rows,
         "uncovered": {k: [v[0], v[1]] for k, v in uncovered.items()},
