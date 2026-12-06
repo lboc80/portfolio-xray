@@ -78,6 +78,8 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["N802", "N806"]
+# web/ is a separate FastAPI front end: FastAPI idioms (File(...) defaults) and plotting scripts
+"web/**" = ["B007", "B008", "C408", "C416", "E501", "RUF059"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]

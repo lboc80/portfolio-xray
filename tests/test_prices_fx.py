@@ -75,7 +75,12 @@ def test_eurusd_regression_against_the_legacy(
         daily = eurusd("1d", EcbFxProvider(), None)
         monthly = eurusd("1mo", EcbFxProvider(), None)
     assert daily is not None and monthly is not None
-    assert series_summary(daily) == pytest.approx(reference["prices"]["fx_eurusd_summary"])
+    got, want = series_summary(daily), reference["prices"]["fx_eurusd_summary"]
+    # pytest.approx rejects nested containers (head/tail are lists), so compare field by field
+    for key in ("n", "first_date", "last_date"):
+        assert got[key] == want[key], key
+    for key in ("sum", "sum_sq", "head", "tail"):
+        assert got[key] == pytest.approx(want[key]), key
 
     expected = reference["prices"]["fx_eurusd_monthly"]
     assert [pd.Timestamp(d).strftime("%Y-%m-%d") for d in monthly.index] == expected["index"]
