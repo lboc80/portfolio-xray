@@ -169,6 +169,10 @@ class InstrumentConfig(_Model):
     currency_reliability: Literal["high", "medium", "low"] | None = None
     holdings_sources: list[HoldingsSource] = []
     """Look-through sources tried in order."""
+    tax_rate: Fraction | None = None
+    """Capital-gains tax rate on this instrument (e.g. 0.142 for a
+    money-market fund with a government-bond whitelist); ``None`` = the model's
+    ``tax_default_rate``."""
 
     @field_validator("bounds")
     @classmethod
@@ -278,7 +282,14 @@ class ParametricScenario(_Model):
 
 
 class ScenariosConfig(_Model):
+    core: list[str] = []
+    """Core instruments (ISIN, ticker or ticker without suffix), in order of
+    preference: the first one held is the destination of the generated what-if
+    scenarios (sell each satellite, all satellites, merge the other core
+    funds). Satellites are the held funds that are neither core nor
+    ``cash_like``."""
     frontier: list[FrontierScenario] = []
+    """Extra hand-written scenarios, appended to the generated ones."""
 
 
 # ----------------------------------------------------------------- model parameters
@@ -391,6 +402,16 @@ class ModelConfig(_Model):
     black_litterman: BlackLittermanConfig = BlackLittermanConfig()
     bounds_mode: BoundsMode = "fixed"
     bounds_delta: float = d.BOUNDS_DELTA
+    money_market_window_days: int = d.MONEY_MARKET_WINDOW_DAYS
+    """Window (calendar days) over which a money-market fund's yield is measured."""
+    money_market_fixed_weight: bool = d.MONEY_MARKET_FIXED_WEIGHT
+    """Keep ``cash_like`` instruments at their current weight in every optimiser."""
+    tax_default_rate: float = d.TAX_DEFAULT_RATE
+    """Capital-gains rate for funds without their own ``tax_rate``."""
+    mv_tax_cost: bool = d.MV_TAX_COST
+    """Also run the mean-variance optimisation with the tax cost of selling."""
+    mv_cost_horizon_years: int = d.MV_COST_HORIZON_YEARS
+    """The tax paid once on a sale is spread over this many years."""
     weekly_covariance: bool = True
     proxy_extension: bool = True
     proxies_in_eur: bool = True

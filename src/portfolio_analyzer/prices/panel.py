@@ -234,6 +234,8 @@ def model_panel(
         px = px[list(tickers)]
 
     px = px.sort_index()
+    # justETF can repeat the NAV on Saturdays and Sundays: weekdays only (v4.10).
+    px = px.loc[pd.DatetimeIndex(px.index).dayofweek < 5]
     if len(px) == 0:
         raise RuntimeError("Empty price panel")
 

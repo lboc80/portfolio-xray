@@ -144,6 +144,7 @@ instruments:
     ticker: XEON.DE
     bounds: [0.05, 0.20]
     cash_like: true                   # no historical replay, beta 0, return capped at risk-free
+    tax_rate: 0.142                   # effective rate (government-bond whitelist) instead of the 26% default
     beta_fallback: 0.00
     currency_exposure: {EUR: 1.00}
     currency_reliability: high
@@ -194,21 +195,16 @@ views:
 
 # ---------------------------------------------------------------- what-if scenarios (efficient frontier)
 scenarios:
-  frontier:
-    - name: Sector satellite -> core
-      sell: {QDVE.DE: all}
-      buy: {EUNL.DE: 1.0}
-    - name: Cash 5k -> S&P 500
-      sell: {XEON.DE: 5000}
-      buy: {SXR8.DE: 1.0}
-    - name: All satellites -> core
-      sell: {IS3N.DE: all, XMEU.DE: all, IUSN.DE: all, QDVE.DE: all, IS3Q.DE: all}
-      buy: {EUNL.DE: 1.0}
+  # What-if scenarios are generated from the current portfolio: sell each satellite -> first core
+  # fund held; all satellites -> each core fund; merge the other core funds into the first.
+  # Satellites = held funds that are neither core nor cash_like (money market is never moved).
+  core: [EUNL.DE, SXR8.DE]
+  frontier:                           # optional extra hand-written scenarios
     - name: New money 10k -> world + EM
       buy: {EUNL.DE: 0.8, IS3N.DE: 0.2}
       new_money: 10000
-    - name: Missing ticker (skipped)   # references an unknown instrument: skipped with a warning
-      sell: {ZZZZ.DE: all}
+    - name: Missing ticker (skipped)  # references an unknown instrument: skipped with a warning
+      sell: {ZZZZ.DE: 1000}
       buy: {EUNL.DE: 1.0}
 
 # ---------------------------------------------------------------- model parameters
@@ -230,6 +226,11 @@ model:
   fixed_income_vol_default: 0.04
   bounds_mode: fixed                  # fixed | weight_pm_5 | weight_pm_30 | weight_pm | weight_rel_30
   bounds_delta: 0.05
+  money_market_window_days: 91        # window of the measured yield of cash_like funds
+  money_market_fixed_weight: true     # cash_like funds keep their current weight in every optimiser
+  tax_default_rate: 0.26              # capital-gains rate of funds without their own tax_rate
+  mv_tax_cost: true                   # also run the mean-variance net of the tax cost of selling
+  mv_cost_horizon_years: 10           # the tax paid once is spread over this many years
   rolling_windows_months: [12, 36, 60]
   black_litterman:
     delta: 2.5                        # risk aversion of the reverse optimisation

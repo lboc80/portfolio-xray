@@ -19,18 +19,21 @@ independent, exactly as in the legacy script.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from datetime import date, timedelta
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 
 from portfolio_analyzer.diagnostics import Diagnostics
+from portfolio_analyzer.fixed_income.settlement import target_holidays
 
 __all__ = [
     "MonteCarloParameters",
     "MonteCarloSummary",
+    "complete_months",
     "estimate_parameters",
     "market_history",
     "rebalance_steps",
@@ -73,16 +76,34 @@ class MonteCarloSummary:
 _PERCENTILES = (5, 10, 25, 50, 75, 90, 95)
 
 
+def complete_months(prices: pd.DataFrame | pd.Series, as_of: date) -> Any:
+    """Drop the month still open at ``as_of`` (legacy ``_mesi_completi``): a
+    partial month must not count as a full monthly return.
+
+    A month is closed once ``as_of`` is past its last Milan trading day (the
+    legacy also closes it on that day itself after 17:30; ``as_of`` has no
+    time here, so that day counts as still open).
+    """
+    ref = pd.Timestamp(as_of)
+    last = (ref + pd.offsets.MonthEnd(0)).date()
+    while last.weekday() >= 5 or last in target_holidays(last.year, milan=True):
+        last -= timedelta(days=1)
+    closed = as_of > last
+    limit = ref.to_period("M") if closed else ref.to_period("M") - 1
+    return prices.loc[pd.to_datetime(prices.index).to_period("M") <= limit].copy()
+
+
 def estimate_parameters(
     monthly_panel: pd.DataFrame,
     weights: Mapping[str, float],
     *,
-    cash_like: Collection[str] = (),
+    cash_like_yields: Mapping[str, float] | None = None,
     min_months: int,
     mu_cap: float,
     mu_floor: float,
     mu_default: float,
     mu_discount: float,
+    as_of: date | None = None,
 ) -> MonteCarloParameters:
     """Per-asset mu/sigma and portfolio-level Monte Carlo parameters (legacy
     ``_mc_stima_parametri``), given an already-fetched, already-spliced
@@ -91,7 +112,8 @@ def estimate_parameters(
     ``monthly_panel`` must have one column per ticker of ``weights``, in the
     same order (``list(monthly_panel.columns) == list(weights)``); this is a
     defensive check the legacy does not need because it builds the panel
-    itself in that order.
+    itself in that order. With ``as_of`` the month still open is dropped first
+    (v4.10); fewer than two complete months raise ``ValueError``.
     """
     tickers = list(weights)
     if list(monthly_panel.columns) != tickers:
@@ -99,6 +121,10 @@ def estimate_parameters(
             "monthly_panel columns must match list(weights) exactly and in "
             f"order: got {list(monthly_panel.columns)!r}, expected {tickers!r}"
         )
+    if as_of is not None:
+        monthly_panel = complete_months(monthly_panel, as_of)
+        if len(monthly_panel) < 2:
+            raise ValueError("Fewer than two complete months for the simulations")
     raw_weights = np.array([weights[t] for t in tickers], dtype=float)
     raw_weights = raw_weights / raw_weights.sum()
 
@@ -109,8 +135,12 @@ def estimate_parameters(
         r = monthly_panel[t].dropna().pct_change().dropna()
         months = len(r)
         sig_a = float(r.std(ddof=1) * np.sqrt(12))
-        if t in cash_like:
-            sig_a = max(sig_a, 1e-4)
+        if cash_like_yields and t in cash_like_yields:
+            # A money-market fund earns today's measured rate, not its history
+            # discounted; the volatility floor keeps the covariance positive.
+            mu_asset[t] = float(cash_like_yields[t])
+            sig_asset[t] = max(sig_a, 1e-4)
+            continue
         if months < min_months:
             mu_use = mu_default
             diagnostics.warn(
@@ -170,12 +200,14 @@ def simulate_gbm(
     seed: int,
 ) -> np.ndarray:
     """Geometric Brownian motion for the equity sleeve, arithmetic normal
-    steps for the fixed-income sleeve (legacy ``_mc_simula_gbm``)."""
+    steps for the fixed-income sleeve (legacy ``_mc_simula_gbm``). The annual
+    return is compounded: the log drift is ``log(1 + mu) - sigma^2 / 2`` so the
+    median-consistent GBM reproduces ``mu`` (v4.10)."""
     rng = np.random.default_rng(seed)
     n = horizon_years * steps_per_year
     dt = 1 / steps_per_year
     z_eq = rng.normal(
-        (mu_equity - 0.5 * sigma_equity**2) * dt,
+        (np.log1p(mu_equity) - 0.5 * sigma_equity**2) * dt,
         sigma_equity * np.sqrt(dt),
         (n_simulations, n),
     )
@@ -193,22 +225,29 @@ def simulate_gbm(
 
 
 def market_history(
-    candidates: Sequence[pd.Series | None], min_months: int = 120
+    candidates: Sequence[pd.Series | None],
+    min_months: int = 120,
+    as_of: date | None = None,
 ) -> np.ndarray | None:
-    """Monthly return history of the first candidate with at least
+    """Monthly return history of the *longest* candidate with at least
     ``min_months`` observations (legacy ``_mc_storia_mercato``, minus the
     fetching: each candidate is an already-fetched, already-EUR-converted
-    monthly price series, or ``None``)."""
+    monthly price series, or ``None``). v4.10 picks the longest series rather
+    than the first one that qualifies, so a crisis is not left out. With
+    ``as_of`` the open month is dropped from every candidate first."""
+    best: np.ndarray | None = None
     for s in candidates:
         if s is None:
             continue
         try:
-            r = s.pct_change().dropna().to_numpy()
+            if as_of is not None:
+                s = complete_months(s, as_of)
+            r = s.pct_change(fill_method=None).dropna().to_numpy()
         except Exception:
             continue
-        if len(r) >= min_months:
-            return r
-    return None
+        if len(r) >= min_months and (best is None or len(r) > len(best)):
+            best = r
+    return best
 
 
 def simulate_bootstrap(
@@ -273,7 +312,8 @@ def rebalance_steps(
     mode: Literal["annual", "semiannual"] | None, horizon_years: int, steps_per_year: int
 ) -> set[int]:
     """Monthly step indices at which the equity sleeve is rebalanced to its
-    target weights (legacy ``_mc_passi_ribilanciamento``)."""
+    target weights (legacy ``_mc_passi_ribilanciamento``). Index ``t - 1``:
+    right after month 12, 24, ... (v4.10; v4.6 rebalanced one step later)."""
     if mode == "annual":
         every = steps_per_year
     elif mode == "semiannual":
@@ -281,7 +321,7 @@ def rebalance_steps(
     else:
         return set()
     n = horizon_years * steps_per_year
-    return set(range(every, n, every))
+    return {t - 1 for t in range(every, n, every)}
 
 
 def simulate_multivariate(

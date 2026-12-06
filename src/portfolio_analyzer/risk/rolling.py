@@ -1,9 +1,10 @@
 """Rolling return / volatility / Sharpe of a portfolio value series (legacy
 ``_rd_rolling_metrics``).
 
-The legacy annualises with a fixed 252 trading days regardless of the
-series' actual observation frequency, and counts a "month" as 21
-observations. Both quirks are preserved as-is (see ``NOTES.md``).
+Since v4.10 the statistics are weekly: the value series is resampled to
+Friday closes (so holidays and weekend NAVs do not matter), returns are
+annualised with 52 weeks and a window of ``m`` months is ``round(m * 52 / 12)``
+weeks (see ``NOTES.md``).
 """
 
 from __future__ import annotations
@@ -16,8 +17,7 @@ import pandas as pd
 
 __all__ = ["RollingWindow", "rolling_metrics"]
 
-_TRADING_DAYS_PER_YEAR = 252
-_TRADING_DAYS_PER_MONTH = 21
+_WEEKS_PER_YEAR = 52
 
 
 @dataclass(frozen=True)
@@ -35,23 +35,23 @@ class RollingWindow:
 def rolling_metrics(
     portfolio_value: pd.Series, windows_months: Sequence[int], risk_free_rate: float
 ) -> tuple[dict[int, RollingWindow | None], pd.Series]:
-    """Rolling annualised return/vol/Sharpe of a (daily) portfolio value
+    """Rolling annualised return/vol/Sharpe of a portfolio value
     series, for each window in ``windows_months`` (legacy
     ``_rd_rolling_metrics``).
 
-    Returns ``(by_window, daily_returns)``; ``by_window[m]`` is ``None`` when
-    the series is shorter than the ``m``-month window (``21 * m``
-    observations).
+    Returns ``(by_window, weekly_returns)``; ``by_window[m]`` is ``None`` when
+    the series is shorter than the ``m``-month window (``round(m * 52 / 12)``
+    weeks).
     """
-    rets = portfolio_value.pct_change().dropna()
+    rets = portfolio_value.resample("W-FRI").last().dropna().pct_change(fill_method=None).dropna()
     out: dict[int, RollingWindow | None] = {}
     for m in windows_months:
-        win = int(m * _TRADING_DAYS_PER_MONTH)
+        win = max(2, round(m * _WEEKS_PER_YEAR / 12))
         if len(rets) < win:
             out[m] = None
             continue
-        roll_mean = rets.rolling(win).mean() * _TRADING_DAYS_PER_YEAR
-        roll_vol = rets.rolling(win).std(ddof=1) * np.sqrt(_TRADING_DAYS_PER_YEAR)
+        roll_mean = rets.rolling(win).mean() * _WEEKS_PER_YEAR
+        roll_vol = rets.rolling(win).std(ddof=1) * np.sqrt(_WEEKS_PER_YEAR)
         roll_sharpe = (roll_mean - risk_free_rate) / roll_vol
 
         roll_mean_valid = roll_mean.dropna()

@@ -106,28 +106,43 @@ def test_missing_total_and_malformed_files() -> None:
 
 
 def test_derive_bounds_dynamic_modes(example_config: AppConfig) -> None:
+    # The money-market fund (LU0290358497) is pinned by default: see the next test.
+    cfg = example_config.model_copy(
+        update={
+            "model": example_config.model.model_copy(update={"money_market_fixed_weight": False})
+        }
+    )
     values = {"IE00B4L5Y983": 60.0, "LU0290358497": 40.0}
-    assert derive_bounds(values, example_config, "weight_pm_5") == {
+    assert derive_bounds(values, cfg, "weight_pm_5") == {
         "IE00B4L5Y983": (pytest.approx(0.55), pytest.approx(0.65)),
         "LU0290358497": (pytest.approx(0.35), pytest.approx(0.45)),
     }
-    assert derive_bounds(values, example_config, "weight_pm_30")["LU0290358497"] == (
+    assert derive_bounds(values, cfg, "weight_pm_30")["LU0290358497"] == (
         pytest.approx(0.1),
         pytest.approx(0.7),
     )
-    assert derive_bounds(values, example_config, "weight_pm")["IE00B4L5Y983"] == (
+    assert derive_bounds(values, cfg, "weight_pm")["IE00B4L5Y983"] == (
         pytest.approx(0.55),
         pytest.approx(0.65),
     )
-    assert derive_bounds(values, example_config, "weight_rel_30")["IE00B4L5Y983"] == (
+    assert derive_bounds(values, cfg, "weight_rel_30")["IE00B4L5Y983"] == (
         pytest.approx(0.42),
         pytest.approx(0.78),
     )
-    assert derive_bounds({"IE00B4L5Y983": 100.0}, example_config, "weight_pm_5") == {
+    assert derive_bounds({"IE00B4L5Y983": 100.0}, cfg, "weight_pm_5") == {
         "IE00B4L5Y983": (0.95, 1.0)
     }
     with pytest.raises(ValueError, match="unknown bounds mode"):
-        derive_bounds(values, example_config, "nope")
+        derive_bounds(values, cfg, "nope")
+
+
+def test_money_market_weight_is_pinned_in_every_mode(example_config: AppConfig) -> None:
+    values = {"IE00B4L5Y983": 60.0, "LU0290358497": 40.0}
+    for mode in ("fixed", "weight_pm_5", "weight_pm_30", "weight_pm", "weight_rel_30"):
+        got = derive_bounds(values, example_config, mode)
+        assert got["LU0290358497"] == (pytest.approx(0.4), pytest.approx(0.4)), mode
+    fixed = derive_bounds(values, example_config, "fixed")
+    assert fixed["IE00B4L5Y983"] == tuple(example_config.instruments["IE00B4L5Y983"].bounds or ())
 
 
 def test_mark_to_market_rules(examples_dir: Path, example_config: AppConfig) -> None:

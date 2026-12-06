@@ -6,7 +6,7 @@ scenarios (legacy ``_ef_parametri``, ``_ef_nuvola``, ``_ef_metriche``,
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -22,7 +22,9 @@ __all__ = [
     "FrontierPoints",
     "OptimalPoint",
     "apply_scenario",
+    "bound_violations",
     "efficient_return_point",
+    "generate_scenarios",
     "max_feasible_return",
     "min_volatility_point",
     "optimal_points",
@@ -60,8 +62,7 @@ def parameters(
     floor: float,
     cap: float,
     discount: float,
-    cash_like: Collection[str] = (),
-    risk_free_rate: float | None = None,
+    cash_like_yields: Mapping[str, float] | None = None,
 ) -> tuple[pd.Series, pd.DataFrame]:
     """``(mu, cov)`` with the same estimator as mean-variance (legacy
     ``_ef_parametri``), so Sharpe ratios are directly comparable."""
@@ -74,8 +75,7 @@ def parameters(
         floor=floor,
         cap=cap,
         discount=discount,
-        cash_like=cash_like,
-        risk_free_rate=risk_free_rate,
+        cash_like_yields=cash_like_yields,
     )
     cov = ledoit_wolf(prices, frequency)
     return mu, cov
@@ -237,24 +237,100 @@ def efficient_return_point(
     return OptimalPoint(ret=ret, vol=vol, sharpe=sharpe, weights=dict(ef.clean_weights()))
 
 
+def _label(ticker: str) -> str:
+    return ticker.split(".")[0]
+
+
+def generate_scenarios(
+    values: Mapping[str, float],
+    core: Sequence[str],
+    cash_like: Collection[str] = (),
+) -> list[FrontierScenario]:
+    """What-if scenarios built on the current portfolio (legacy
+    ``genera_ef_scenari``), all keyed by ticker.
+
+    ``core`` is ordered: the first one held is the destination. Satellites are
+    the held funds that are neither core nor money market, largest first.
+    For each satellite "Sell X -> dest"; with more than one satellite "All
+    satellites -> n" for every held core fund; and "n -> dest (duplicates)"
+    for every further core fund. Money-market funds are never moved. Returns
+    ``[]`` when no core fund is held.
+    """
+    held_core = [t for t in core if t in values]
+    if not held_core:
+        return []
+    satellites = [
+        t for t in sorted(values, key=lambda x: -values[x]) if t not in core and t not in cash_like
+    ]
+    dest = held_core[0]
+    out: list[FrontierScenario] = []
+    for t in satellites:
+        out.append(
+            FrontierScenario(
+                name=f"Sell {_label(t)} -> {_label(dest)}", sell={t: "all"}, buy={dest: 1.0}
+            )
+        )
+    if len(satellites) > 1:
+        for n in held_core:
+            out.append(
+                FrontierScenario(
+                    name=f"All satellites -> {_label(n)}",
+                    sell=dict.fromkeys(satellites, "all"),
+                    buy={n: 1.0},
+                )
+            )
+    for n in held_core[1:]:
+        out.append(
+            FrontierScenario(
+                name=f"{_label(n)} -> {_label(dest)} (duplicates)",
+                sell={n: "all"},
+                buy={dest: 1.0},
+            )
+        )
+    return out
+
+
+def bound_violations(
+    tickers: Sequence[str],
+    weights: Collection[float],
+    bounds: Mapping[str, tuple[float, float]],
+    tolerance: float = 1e-6,
+) -> list[str]:
+    """Weights outside their ``[min, max]`` bounds, as readable strings
+    (legacy ``_scarti_vincoli``). Empty when the allocation is admissible."""
+    return [
+        f"{t} {float(w):.1%} outside [{bounds[t][0]:.1%}, {bounds[t][1]:.1%}]"
+        for t, w in zip(tickers, weights, strict=True)
+        if not bounds[t][0] - tolerance <= float(w) <= bounds[t][1] + tolerance
+    ]
+
+
 def apply_scenario(
     scenario: FrontierScenario, values: Mapping[str, float]
 ) -> tuple[dict[str, float] | None, str]:
     """Apply one what-if reallocation to current instrument values (legacy
     ``_ef_applica_scenario``).
 
-    Returns ``(new_values, description)``, or ``(None, reason)`` when the
-    scenario references an instrument absent from ``values``.
+    Returns ``(new_values, description)``, or ``(None, reason)`` when a
+    destination is missing from ``values`` or an EUR amount is to be sold from
+    a ticker that is not held. Selling ``"all"`` of a ticker that is not held
+    is ignored (v4.10: it used to skip the whole scenario) and reported in the
+    description.
     """
     tickers = set(values)
-    involved = set(scenario.sell) | set(scenario.buy)
-    missing = involved - tickers
-    if missing:
-        return None, f"missing tickers: {', '.join(sorted(missing))}"
+    missing_buy = set(scenario.buy) - tickers
+    if missing_buy:
+        return None, f"missing destination: {', '.join(sorted(missing_buy))}"
+    missing_sell = set(scenario.sell) - tickers
+    blocking = {t for t in missing_sell if scenario.sell[t] != "all"}
+    if blocking:
+        return None, f"missing tickers: {', '.join(sorted(blocking))}"
 
     new_values = dict(values)
     proceeds = float(scenario.new_money)
     for ticker, amount in scenario.sell.items():
+        if ticker in missing_sell:
+            continue
         eur = values[ticker] if amount == "all" else min(float(amount), values[ticker])
         new_values[ticker] -= eur
         proceeds += eur
@@ -264,4 +340,7 @@ def apply_scenario(
     for ticker, share in shares.items():
         new_values[ticker] += proceeds * share / total_shares
 
-    return new_values, f"moves EUR {proceeds:,.0f}"
+    info = f"moves EUR {proceeds:,.0f}"
+    if missing_sell:
+        info += f"; ignored, not held: {', '.join(sorted(missing_sell))}"
+    return new_values, info

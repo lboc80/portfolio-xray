@@ -15,6 +15,7 @@ the panel/candidates are then fed to the pure port functions.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import numpy as np
@@ -60,8 +61,7 @@ FALLBACKS: dict[str, str | None] = {
 #: The scenario serves this ETF from Yahoo with injected bad data (see
 #: ``tests/test_prices_splice.py``).
 DIRTY = "QDVE.DE"
-#: Legacy ``TICKER_MONETARI``.
-CASH_LIKE = {"XEON.DE"}
+AS_OF = date(2025, 6, 30)
 
 
 @pytest.fixture(scope="module")
@@ -151,12 +151,13 @@ def mc_params(
     return estimate_parameters(
         monthly_panel,
         weights,
-        cash_like=CASH_LIKE,
+        cash_like_yields=reference["money_market_yields"],
         min_months=int(model_config["mc_min_mesi_stima"]),
         mu_cap=float(model_config["mc_mu_cap"]),
         mu_floor=float(model_config["mc_mu_floor"]),
         mu_default=float(model_config["mc_mu_default"]),
         mu_discount=float(model_config["mc_sconto_mu"]),
+        as_of=AS_OF,
     )
 
 
@@ -169,7 +170,7 @@ def market_hist(scenario: ReferenceScenario) -> np.ndarray | None:
     for ticker in ("URTH", "ACWI", "IWDA.L"):
         raw = fetch(ticker, "max", "1mo")
         candidates.append(to_eur(raw, ticker, "1mo") if raw is not None else None)
-    return market_history(candidates, min_months=120)
+    return market_history(candidates, min_months=120, as_of=AS_OF)
 
 
 @pytest.fixture(scope="module")
@@ -177,7 +178,7 @@ def gbm_traj(
     mc_params: MonteCarloParameters, reference: dict[str, Any], model_config: dict[str, Any]
 ) -> np.ndarray:
     mc_ref = reference["monte_carlo"]
-    return simulate_gbm(
+    traj = simulate_gbm(
         mc_ref["equity_value"],
         mc_ref["fixed_income_value"],
         mc_params.mu_portfolio,
@@ -190,6 +191,8 @@ def gbm_traj(
         steps_per_year=int(model_config["mc_step_per_anno"]),
         seed=int(model_config["mc_seed"]),
     )
+    # v4.10: the total-minus-positions residual rides along in every path.
+    return traj + reference["monte_carlo"]["residual"]
 
 
 @pytest.fixture(scope="module")
@@ -200,7 +203,7 @@ def bootstrap_traj(
     model_config: dict[str, Any],
 ) -> np.ndarray:
     mc_ref = reference["monte_carlo"]
-    return simulate_bootstrap(
+    traj = simulate_bootstrap(
         mc_ref["equity_value"],
         mc_ref["fixed_income_value"],
         mc_params.portfolio_returns,
@@ -216,6 +219,8 @@ def bootstrap_traj(
         steps_per_year=int(model_config["mc_step_per_anno"]),
         seed=int(model_config["mc_seed"]) + 1,
     )
+    # v4.10: the total-minus-positions residual rides along in every path.
+    return traj + reference["monte_carlo"]["residual"]
 
 
 @pytest.fixture(scope="module")
@@ -225,7 +230,7 @@ def multivariate_traj(
     mc_ref = reference["monte_carlo"]
     # legacy MC_RIBILANCIAMENTO = "annuale" -> the port's English literal.
     assert model_config["mc_ribilanciamento"] == "annuale"
-    return simulate_multivariate(
+    traj = simulate_multivariate(
         mc_ref["equity_value"],
         mc_ref["fixed_income_value"],
         mc_params,
@@ -238,6 +243,8 @@ def multivariate_traj(
         n_simulations=int(model_config["mc_n_sim_multivar"]),
         seed=int(model_config["mc_seed"]) + 2,
     )
+    # v4.10: the total-minus-positions residual rides along in every path.
+    return traj + reference["monte_carlo"]["residual"]
 
 
 def _assert_summary_matches(summary: MonteCarloSummary, expected: dict[str, Any]) -> None:
@@ -282,7 +289,7 @@ def test_market_history_matches_the_legacy(
 
 
 def test_rebalance_steps_annual() -> None:
-    assert rebalance_steps("annual", 10, 12) == set(range(12, 120, 12))
+    assert rebalance_steps("annual", 10, 12) == set(range(11, 119, 12))  # v4.10: t - 1
 
 
 def test_rebalance_steps_none() -> None:
@@ -332,3 +339,24 @@ def test_simulate_multivariate_matches_the_legacy(
     _assert_summary_matches(summary, mc_ref["simulations"]["multivariate"])
     expected_paths = np.array(mc_ref["simulations"]["multivariate"]["trajectories"]["first_paths"])
     np.testing.assert_allclose(multivariate_traj[:3, :], expected_paths, rtol=1e-9)
+
+
+def test_complete_months_drops_the_open_month() -> None:
+    from portfolio_analyzer.risk.montecarlo import complete_months
+
+    idx = pd.to_datetime(["2025-04-30", "2025-05-30", "2025-06-30"])
+    s = pd.Series([1.0, 2.0, 3.0], index=idx)
+    # 2025-06-30 is the last Milan trading day: the month is still open.
+    assert list(complete_months(s, date(2025, 6, 30)).index.month) == [4, 5]
+    # Once past it, June counts as a complete month.
+    assert list(complete_months(s, date(2025, 7, 1)).index.month) == [4, 5, 6]
+    # Mid-month: the current month is open.
+    assert list(complete_months(s, date(2025, 6, 10)).index.month) == [4, 5]
+
+
+def test_market_history_picks_the_longest_candidate() -> None:
+    short = pd.Series(np.linspace(100, 120, 130))
+    long_ = pd.Series(np.linspace(100, 150, 200))
+    got = market_history([short, None, long_], min_months=120)
+    assert got is not None and len(got) == 199
+    assert market_history([short.iloc[:50]], min_months=120) is None

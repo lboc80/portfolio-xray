@@ -52,8 +52,7 @@ def test_mu_and_covariance_match_the_legacy_mean_variance(reference: dict[str, A
         floor=0.01,
         cap=0.10,
         discount=0.65,
-        cash_like={"XEON.DE"},
-        risk_free_rate=0.035,
+        cash_like_yields=reference["money_market_yields"],
     )
     expected_mu = to_series(reference["mean_variance"]["mu"])
     pd.testing.assert_series_equal(
@@ -69,7 +68,7 @@ def test_mu_and_covariance_match_the_legacy_mean_variance(reference: dict[str, A
     )
 
 
-def test_cash_like_cap_only_applies_when_configured() -> None:
+def test_cash_like_yield_only_applies_when_given() -> None:
     idx = pd.bdate_range("2015-01-01", "2025-06-30", freq="W-FRI")
     rng = np.random.default_rng(0)
     prices = pd.DataFrame(
@@ -79,7 +78,7 @@ def test_cash_like_cap_only_applies_when_configured() -> None:
         },
         index=idx,
     )
-    uncapped = shrunk_expected_returns(
+    plain = shrunk_expected_returns(
         prices,
         52,
         long_term_return=0.07,
@@ -89,7 +88,7 @@ def test_cash_like_cap_only_applies_when_configured() -> None:
         cap=0.10,
         discount=0.65,
     )
-    capped = shrunk_expected_returns(
+    measured = shrunk_expected_returns(
         prices,
         52,
         long_term_return=0.07,
@@ -98,12 +97,11 @@ def test_cash_like_cap_only_applies_when_configured() -> None:
         floor=0.01,
         cap=0.10,
         discount=0.65,
-        cash_like={"CASH"},
-        risk_free_rate=0.02,
+        cash_like_yields={"CASH": 0.02},
     )
-    assert uncapped["RISKY"] == capped["RISKY"]
-    assert capped["CASH"] <= 0.02
-    assert capped["CASH"] == min(uncapped["CASH"], 0.02)
+    assert plain["RISKY"] == measured["RISKY"]
+    assert measured["CASH"] == 0.02
+    assert plain["CASH"] != 0.02
 
 
 def test_floor_and_cap_are_applied() -> None:

@@ -24,9 +24,10 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from portfolio_analyzer.config.models import AppConfig, BondConfig
+from portfolio_analyzer.config.models import AppConfig, BondConfig, FrontierScenario
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.fixed_income.duration import modified_duration
+from portfolio_analyzer.fixed_income.settlement import settlement_date
 from portfolio_analyzer.fixed_income.ytm import yield_to_maturity
 from portfolio_analyzer.importers.registry import load_portfolio
 from portfolio_analyzer.models import black_litterman, frontier, mean_variance
@@ -41,7 +42,8 @@ from portfolio_analyzer.models.blend import (
 )
 from portfolio_analyzer.models.covariance import ledoit_wolf
 from portfolio_analyzer.models.frontier import FrontierPoints
-from portfolio_analyzer.models.mean_variance import MeanVarianceResult
+from portfolio_analyzer.models.mean_variance import MeanVarianceResult, NetOfTaxResult
+from portfolio_analyzer.models.money_market import money_market_yield
 from portfolio_analyzer.portfolio.aggregate import (
     bond_values as portfolio_bond_values,
 )
@@ -52,6 +54,7 @@ from portfolio_analyzer.portfolio.aggregate import (
     mark_to_market,
 )
 from portfolio_analyzer.portfolio.schema import Portfolio
+from portfolio_analyzer.portfolio.tax import position_gains, sale_tax, tax_rates
 from portfolio_analyzer.prices.base import Interval, Period
 from portfolio_analyzer.prices.ecb import EcbFxProvider
 from portfolio_analyzer.prices.fx import eurusd
@@ -123,12 +126,43 @@ class MonteCarloSection:
 
 
 @dataclass(frozen=True)
+class ScenarioResult:
+    """One what-if reallocation on the frontier."""
+
+    name: str
+    metrics: tuple[float, float, float] | None
+    """``(ret, vol, sharpe)`` gross of tax; ``None`` when the scenario was skipped."""
+    info: str
+    tax: float = 0.0
+    """Tax on the gains realised by the sales, EUR."""
+    out_of_bounds: tuple[str, ...] = ()
+    """Weights outside the bounds: such a scenario is a free comparison, not
+    an admissible allocation."""
+    delta_sharpe: float | None = None
+
+
+@dataclass(frozen=True)
 class FrontierSection:
     mu: pd.Series
     cov: pd.DataFrame
     current: tuple[float, float, float]
     points: FrontierPoints
-    scenarios: list[tuple[str, tuple[float, float, float] | None, str]]
+    scenarios: list[ScenarioResult]
+
+
+@dataclass(frozen=True)
+class TaxAwareSection:
+    """Mean-variance net of the tax cost of selling (gross return/Sharpe; the
+    cost is in the objective)."""
+
+    result: NetOfTaxResult
+    current_weights: dict[str, float]
+    gain_per_euro: dict[str, float]
+    tax_rate: dict[str, float]
+    tax_due: float
+    """Tax to pay on the implied sales, EUR."""
+    turnover: float
+    """Share of the sleeve that moves."""
 
 
 @dataclass(frozen=True)
@@ -148,6 +182,7 @@ class PortfolioAnalysis:
     bonds: list[ReconciledBond]
     mean_variance: MeanVarianceResult
     mean_variance_blend: BlendResult
+    mean_variance_net_of_tax: TaxAwareSection | None
     black_litterman: BlackLittermanResult
     black_litterman_blend: BlendResult
     risk_decomposition: pd.DataFrame
@@ -242,6 +277,8 @@ def run_analysis(
     bonds = _reconcile_bonds(config, bond_vals, resolved_as_of, model.fixed_income_vol_default)
     fi_positions = [FixedIncomePosition(b.market_value, b.ytm, b.vol) for b in bonds]
 
+    cash_yields = _money_market_yields(config, fetcher, cash_like_tickers, diagnostics)
+
     stage("Mean-variance optimisation")
     mv = mean_variance.optimise(
         weekly_10y,
@@ -254,7 +291,7 @@ def run_analysis(
         mu_floor=model.mu_floor,
         mu_cap=model.mu_cap,
         mu_discount=model.mu_discount,
-        cash_like=cash_like_tickers,
+        cash_like_yields=cash_yields,
     )
     mv_blend = blend_with_fixed_income(
         mv.expected_return,
@@ -264,6 +301,21 @@ def run_analysis(
         total_value,
         model.risk_free_rate,
     )
+
+    mv_net = None
+    if model.mv_tax_cost:
+        mv_net = _run_tax_aware_mv(
+            config,
+            portfolio,
+            weekly_10y,
+            freq_10y,
+            bounds,
+            values,
+            tickers,
+            isin_by_ticker,
+            cash_yields,
+            diagnostics,
+        )
 
     stage("Black-Litterman optimisation")
     last_prices = {
@@ -353,13 +405,23 @@ def run_analysis(
         fi_positions,
         equity_total,
         total_value,
-        cash_like_tickers,
+        cash_yields,
+        resolved_as_of,
         diagnostics,
     )
 
     stage("Computing the efficient frontier")
     frontier_section = _run_frontier(
-        config, weekly_10y, freq_10y, bounds, values, tickers, cash_like_tickers
+        config,
+        portfolio,
+        weekly_10y,
+        freq_10y,
+        bounds,
+        values,
+        tickers,
+        isin_by_ticker,
+        cash_yields,
+        diagnostics,
     )
 
     stage("Done")
@@ -374,6 +436,7 @@ def run_analysis(
         bonds=bonds,
         mean_variance=mv,
         mean_variance_blend=mv_blend,
+        mean_variance_net_of_tax=mv_net,
         black_litterman=bl,
         black_litterman_blend=bl_blend,
         risk_decomposition=decomp_df,
@@ -464,6 +527,30 @@ def _build_sources(
     return fetcher, to_eur
 
 
+def _money_market_yields(
+    config: AppConfig,
+    fetcher: SeriesFetcher,
+    cash_like: set[str],
+    diagnostics: Diagnostics,
+) -> dict[str, float]:
+    """Measured yield of each money-market fund: one value shared by
+    mean-variance, the frontier and the Monte Carlo (legacy v4.10
+    ``rendimento_monetario``)."""
+    model = config.model
+    out: dict[str, float] = {}
+    for ticker in sorted(cash_like):
+        series = fetcher.get(ticker, period="1y", interval="1d")
+        result = money_market_yield(series, model.money_market_window_days, model.risk_free_rate)
+        out[ticker] = result.value
+        emit = diagnostics.info if result.measured else diagnostics.warn
+        emit(
+            "money_market_yield" if result.measured else "money_market_yield_fallback",
+            f"{ticker}: money-market yield {result.value:.2%}/year, {result.source}",
+            ticker=ticker,
+        )
+    return out
+
+
 def _last_close(fetcher: SeriesFetcher, ticker: str) -> float | None:
     if not ticker:
         return None
@@ -482,12 +569,13 @@ def _reconcile_bonds(
     default_vol: float,
 ) -> list[ReconciledBond]:
     out: list[ReconciledBond] = []
+    settled = settlement_date(as_of)  # MOT prices settle T+2 (TARGET calendar)
     for bond_cfg in config.bonds:
         value = bond_vals.get(bond_cfg.isin)
         if value is None:
             continue
-        ytm = yield_to_maturity(bond_cfg, value, as_of)
-        duration = modified_duration(bond_cfg, value, as_of)
+        ytm = yield_to_maturity(bond_cfg, value, settled)
+        duration = modified_duration(bond_cfg, value, settled)
         vol = bond_cfg.annual_vol if bond_cfg.annual_vol is not None else default_vol
         out.append(
             ReconciledBond(
@@ -674,7 +762,8 @@ def _run_montecarlo(
     fi_positions: list[FixedIncomePosition],
     equity_value: float,
     total_value: float,
-    cash_like: set[str],
+    cash_yields: dict[str, float],
+    as_of: date,
     diagnostics: Diagnostics,
 ) -> MonteCarloSection:
     mc = config.model.monte_carlo
@@ -701,12 +790,13 @@ def _run_montecarlo(
     params = estimate_parameters(
         panel,
         values,
-        cash_like=cash_like,
+        cash_like_yields=cash_yields,
         min_months=mc.min_months,
         mu_cap=mc.mu_cap,
         mu_floor=mc.mu_floor,
         mu_default=mc.mu_default,
         mu_discount=mc.mu_discount,
+        as_of=as_of,
     )
     fixed_income_value = sum(bond_vals.values())
     _fi_total, fi_return, fi_vol = aggregate_fixed_income(fi_positions)
@@ -731,7 +821,12 @@ def _run_montecarlo(
         to_eur(s, name, "1mo") if (s := fetcher.get(name, "max", "1mo")) is not None else None
         for name in mc.market_history_proxies
     ]
-    market_rets = market_history(candidates)
+    market_rets = market_history(candidates, as_of=as_of)
+    if market_rets is None:
+        diagnostics.warn(
+            "mc_bootstrap_portfolio_history",
+            "No long market proxy: the bootstrap uses the portfolio's own common history.",
+        )
     traj_bootstrap = simulate_bootstrap(
         equity_value,
         fixed_income_value,
@@ -761,7 +856,14 @@ def _run_montecarlo(
     )
     n_steps = mc.horizon_years * mc.steps_per_year
     invested_capital = total_value + mc.contribution * n_steps
-    trajectories = {"gbm": traj_gbm, "bootstrap": traj_bootstrap, "multivariate": traj_multivariate}
+    # The total-minus-positions difference (accrued, CSV rounding) is kept
+    # constant in every path, not treated as spendable cash (v4.10).
+    residual = total_value - equity_value - fixed_income_value
+    trajectories = {
+        "gbm": traj_gbm + residual,
+        "bootstrap": traj_bootstrap + residual,
+        "multivariate": traj_multivariate + residual,
+    }
     summaries = {
         method: summarise(traj, total_value, invested_capital, horizon_years=mc.horizon_years)
         for method, traj in trajectories.items()
@@ -774,14 +876,95 @@ def _run_montecarlo(
     )
 
 
-def _run_frontier(
+def _ticker_for_key(config: AppConfig, key: str) -> str | None:
+    isin = config.resolve_key(key)
+    return config.ticker_of(isin) if isin else None
+
+
+def _scenario_by_ticker(config: AppConfig, scenario: FrontierScenario) -> FrontierScenario:
+    """Re-key a hand-written scenario (ISIN, ticker or bare ticker) by ticker;
+    unknown keys are kept as they are so that the scenario is skipped."""
+
+    def key(k: str) -> str:
+        return _ticker_for_key(config, k) or k
+
+    return FrontierScenario(
+        name=scenario.name,
+        sell={key(k): v for k, v in scenario.sell.items()},
+        buy={key(k): v for k, v in scenario.buy.items()},
+        new_money=scenario.new_money,
+    )
+
+
+def _run_tax_aware_mv(
     config: AppConfig,
+    portfolio: Portfolio,
     weekly_10y: pd.DataFrame,
     freq_10y: int,
     bounds: dict[str, tuple[float, float]],
     values: dict[str, float],
     tickers: Sequence[str],
-    cash_like: set[str],
+    isin_by_ticker: dict[str, str],
+    cash_yields: dict[str, float],
+    diagnostics: Diagnostics,
+) -> TaxAwareSection | None:
+    model = config.model
+    isins = {t: isin_by_ticker[t] for t in tickers}
+    gains = position_gains(portfolio, isins)
+    rates = tax_rates(config, isins)
+    total = sum(values[t] for t in tickers)
+    w0 = {t: values[t] / total for t in tickers}
+    horizon = model.mv_cost_horizon_years
+    cost = {t: rates[t] * gains[t] / horizon for t in tickers}
+    try:
+        result = mean_variance.optimise_net_of_tax(
+            weekly_10y,
+            bounds,
+            freq_10y,
+            current_weights=w0,
+            tax_cost=cost,
+            risk_aversion=model.black_litterman.delta,
+            risk_free_rate=model.risk_free_rate,
+            long_term_return=model.long_term_return,
+            shrink_historical=model.mu_shrink_historical,
+            shrink_anchor=model.mu_shrink_anchor,
+            mu_floor=model.mu_floor,
+            mu_cap=model.mu_cap,
+            mu_discount=model.mu_discount,
+            cash_like_yields=cash_yields,
+        )
+    except Exception as exc:  # the legacy reports and carries on
+        diagnostics.warn(
+            "mv_net_of_tax_failed",
+            f"Mean-variance net of tax not computed: {type(exc).__name__}: {exc}",
+            exception=str(exc),
+        )
+        return None
+    tax_due = sum(
+        sale_tax(max(0.0, (w0[t] - result.weights[t]) * total), gains[t], rates[t]) for t in tickers
+    )
+    turnover = sum(abs(result.weights[t] - w0[t]) for t in tickers) / 2
+    return TaxAwareSection(
+        result=result,
+        current_weights=w0,
+        gain_per_euro=gains,
+        tax_rate=rates,
+        tax_due=tax_due,
+        turnover=turnover,
+    )
+
+
+def _run_frontier(
+    config: AppConfig,
+    portfolio: Portfolio,
+    weekly_10y: pd.DataFrame,
+    freq_10y: int,
+    bounds: dict[str, tuple[float, float]],
+    values: dict[str, float],
+    tickers: Sequence[str],
+    isin_by_ticker: dict[str, str],
+    cash_yields: dict[str, float],
+    diagnostics: Diagnostics,
 ) -> FrontierSection:
     model = config.model
     mu, cov = frontier.parameters(
@@ -793,8 +976,7 @@ def _run_frontier(
         floor=model.mu_floor,
         cap=model.mu_cap,
         discount=model.mu_discount,
-        cash_like=cash_like,
-        risk_free_rate=model.risk_free_rate,
+        cash_like_yields=cash_yields,
     )
     total = sum(values[t] for t in tickers)
     current_weights = np.array([values[t] / total for t in tickers])
@@ -802,17 +984,44 @@ def _run_frontier(
     bounds_list = [bounds[t] for t in tickers]
     points = frontier.optimal_points(mu, cov, bounds_list, model.risk_free_rate)
 
-    scenario_results: list[tuple[str, tuple[float, float, float] | None, str]] = []
-    for scenario in config.scenarios.frontier:
+    isins = {t: isin_by_ticker[t] for t in tickers}
+    gains = position_gains(portfolio, isins)
+    rates = tax_rates(config, isins)
+    core = [t for k in config.scenarios.core if (t := _ticker_for_key(config, k)) is not None]
+    cash_like_tickers = {t for t in tickers if config.instruments[isin_by_ticker[t]].cash_like}
+    scenarios = frontier.generate_scenarios(values, core, cash_like_tickers)
+    scenarios += [_scenario_by_ticker(config, sc) for sc in config.scenarios.frontier]
+
+    scenario_results: list[ScenarioResult] = []
+    for scenario in scenarios:
         new_values, info = frontier.apply_scenario(scenario, values)
         if new_values is None:
-            scenario_results.append((scenario.name, None, info))
+            scenario_results.append(ScenarioResult(scenario.name, None, info))
             continue
         new_total = sum(new_values[t] for t in tickers)
         w = np.array([new_values[t] / new_total for t in tickers])
-        scenario_results.append(
-            (scenario.name, frontier.portfolio_metrics(w, mu, cov, model.risk_free_rate), info)
+        metrics = frontier.portfolio_metrics(w, mu, cov, model.risk_free_rate)
+        tax = sum(
+            sale_tax(values[t] - new_values[t], gains[t], rates[t])
+            for t in tickers
+            if new_values[t] < values[t] - 0.01
         )
+        out_of_bounds = frontier.bound_violations(tickers, w, bounds)
+        scenario_results.append(
+            ScenarioResult(
+                scenario.name,
+                metrics,
+                info,
+                tax=tax,
+                out_of_bounds=tuple(out_of_bounds),
+                delta_sharpe=metrics[2] - current[2],
+            )
+        )
+    diagnostics.info(
+        "frontier_scenarios_gross",
+        "Scenario Sharpe ratios are gross of tax; out-of-bounds scenarios are free"
+        " comparisons, excluded from the constrained optimum.",
+    )
 
     return FrontierSection(
         mu=mu, cov=cov, current=current, points=points, scenarios=scenario_results

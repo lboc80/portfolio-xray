@@ -50,7 +50,7 @@ def test_exchange_tables() -> None:
     assert suffix_currency("X.XX") == "EUR"
     assert exchange_suffix("IM") == ".MI" and exchange_suffix("gy") == ".DE"
     assert exchange_suffix("UW") == "" and exchange_suffix("ZZ") is None
-    assert alternatives("SYNA.MI", ["SYNB.DE"]) == ["SYNB.DE", "SYNA.DE"]
-    assert alternatives("SYNA.MI", ["SYNA.DE"]) == ["SYNA.DE"]
+    assert alternatives("IUSN.MI", ["XMEU.DE"]) == ["XMEU.DE", "IUSN.DE"]
+    assert alternatives("IUSN.MI", ["IUSN.DE"]) == ["IUSN.DE"]
     assert alternatives("EUNL.DE", ["SWDA.MI"]) == ["SWDA.MI"]
     assert alternatives("SPY") == []

@@ -107,19 +107,26 @@ def derive_bounds(
     """Optimiser bounds per ISIN according to ``model.bounds_mode``.
 
     ``fixed`` uses the configured bounds; the other modes derive them from the
-    current weights (legacy ``calcola_vincoli``).
+    current weights (legacy ``calcola_vincoli``). With
+    ``model.money_market_fixed_weight`` a ``cash_like`` instrument is held at
+    its current weight in every mode (v4.10).
     """
     mode = mode or config.model.bounds_mode
     delta = config.model.bounds_delta
+    weights = fund_weights(values)
+    pinned = {
+        isin: (weights[isin], weights[isin])
+        for isin in values
+        if config.model.money_market_fixed_weight and config.instruments[isin].cash_like
+    }
     if mode == "fixed":
         out: dict[str, tuple[float, float]] = {}
         for isin in values:
-            bounds = config.instruments[isin].bounds
+            bounds = pinned.get(isin, config.instruments[isin].bounds)
             if bounds is None:
                 raise ValueError(f"{isin}: no bounds configured")
             out[isin] = bounds
         return out
-    weights = fund_weights(values)
     out = {}
     for isin, w in weights.items():
         if mode == "weight_pm_5":
@@ -132,7 +139,7 @@ def derive_bounds(
             lo, hi = w * 0.70, w * 1.30
         else:
             raise ValueError(f"unknown bounds mode {mode!r}")
-        out[isin] = (max(0.0, lo), min(1.0, hi))
+        out[isin] = pinned.get(isin, (max(0.0, lo), min(1.0, hi)))
     return out
 
 

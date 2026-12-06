@@ -31,6 +31,15 @@ BL_CONFIDENCE_DEFAULT = 0.25
 # --- optimiser bounds
 BOUNDS_DELTA = 0.05
 
+# --- money-market funds (cash_like instruments)
+MONEY_MARKET_WINDOW_DAYS = 91
+MONEY_MARKET_FIXED_WEIGHT = True
+
+# --- taxes (capital gains on funds) and the tax-aware mean-variance
+TAX_DEFAULT_RATE = 0.26
+MV_TAX_COST = True
+MV_COST_HORIZON_YEARS = 10
+
 # --- look-through
 HOLDINGS_DIR = "holdings"
 HOLDINGS_CACHE_DAYS = 7

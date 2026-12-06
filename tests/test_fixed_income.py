@@ -23,10 +23,13 @@ from portfolio_analyzer.fixed_income import (
     cash_flows,
     modified_duration,
     price_change_for_shock,
+    settlement_date,
     yield_to_maturity,
 )
 
 AS_OF = date(2025, 6, 30)
+# v4.10 prices bonds at the T+2 TARGET settlement date, not at the CSV date.
+SETTLED = settlement_date(AS_OF)
 
 
 def test_as_of_matches_reference_meta(reference: dict[str, object]) -> None:
@@ -41,15 +44,15 @@ def _assert_flows_match(flows: list[tuple[date, float]], expected: list[list[obj
 
 
 def _check_case(bond: BondConfig, market_value: float, case: dict[str, object]) -> None:
-    flows, accrued = cash_flows(bond, AS_OF)
+    flows, accrued = cash_flows(bond, SETTLED)
     _assert_flows_match(flows, case["cash_flows"])  # type: ignore[arg-type]
     assert accrued == pytest.approx(case["accrued"], rel=1e-9)  # type: ignore[arg-type]
     assert market_value + accrued == pytest.approx(case["dirty_price"], rel=1e-9)  # type: ignore[arg-type]
 
-    ytm = yield_to_maturity(bond, market_value, AS_OF)
+    ytm = yield_to_maturity(bond, market_value, SETTLED)
     assert ytm == pytest.approx(case["ytm"], abs=1e-6)  # type: ignore[arg-type]
 
-    duration = modified_duration(bond, market_value, AS_OF)
+    duration = modified_duration(bond, market_value, SETTLED)
     assert duration == pytest.approx(case["modified_duration"], rel=1e-6)  # type: ignore[arg-type]
 
     shock = price_change_for_shock(duration, 100)
@@ -226,3 +229,12 @@ def test_long_ago_issue_without_accrual_start_terminates_with_sane_schedule() ->
     assert flows[-1][1] == pytest.approx(1001.0)
     assert all(d > AS_OF for d, _ in flows)
     assert accrued == pytest.approx(1000.0 * 0.012 / 12 * 29 / 30)
+
+
+def test_settlement_date_skips_weekends_and_target_holidays() -> None:
+    assert settlement_date(date(2025, 6, 30)) == date(2025, 7, 2)
+    assert settlement_date(date(2025, 6, 27)) == date(2025, 7, 1)  # Fri -> Tue
+    # Good Friday 2025-04-18 and Easter Monday 2025-04-21 are closed.
+    assert settlement_date(date(2025, 4, 17)) == date(2025, 4, 23)
+    # 24 Dec 2025 (Wed): 25 and 26 are closed -> Tue 30.
+    assert settlement_date(date(2025, 12, 24)) == date(2025, 12, 30)

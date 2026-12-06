@@ -1,5 +1,6 @@
 """Maximum drawdown, recovery time, and the buy-and-hold drawdown table
-(legacy ``_max_drawdown``, ``_rd_drawdown_analysis``).
+(legacy ``_max_drawdown``, ``_rd_drawdown_analysis``; recovery in calendar
+days as of v4.10).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ class DrawdownResult:
     current_dd: float
     recovery_obs: int | None
     recovered: bool
+    recovery_days: int | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,7 @@ class PortfolioDrawdown:
     recovered: bool
     total_return: float
     recovery_factor: float
+    recovery_days: int | None = None
 
 
 def max_drawdown(prices: pd.Series) -> DrawdownResult:
@@ -61,15 +64,23 @@ def max_drawdown(prices: pd.Series) -> DrawdownResult:
     after = values[i_trough:]
     recovered_at = np.flatnonzero(after >= peak_val)
     recovery_obs: int | None
+    recovery_days: int | None = None
     if recovered_at.size:
         recovery_obs = int(recovered_at[0])
         recovered = True
+        if isinstance(s.index, pd.DatetimeIndex):
+            # Calendar days between trough and recovery (v4.10 ``recupero_giorni``).
+            recovery_days = (s.index[i_trough + recovery_obs] - s.index[i_trough]).days
     else:
         recovery_obs = None
         recovered = False
 
     return DrawdownResult(
-        max_dd=max_dd, current_dd=current_dd, recovery_obs=recovery_obs, recovered=recovered
+        max_dd=max_dd,
+        current_dd=current_dd,
+        recovery_obs=recovery_obs,
+        recovered=recovered,
+        recovery_days=recovery_days,
     )
 
 
@@ -100,6 +111,7 @@ def analyse_panel(
                 "current_dd": dd.current_dd,
                 "recovery_obs": dd.recovery_obs,
                 "recovered": dd.recovered,
+                "recovery_days": dd.recovery_days,
                 "total_return": total_return,
                 "recovery_factor": recovery_factor,
             }
@@ -118,6 +130,7 @@ def analyse_panel(
         recovered=dd_port.recovered,
         total_return=total_return_p,
         recovery_factor=recovery_factor_p,
+        recovery_days=dd_port.recovery_days,
     )
 
     return pd.DataFrame(rows), portfolio, port_val

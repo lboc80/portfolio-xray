@@ -13,9 +13,11 @@ site for this exact combination (see ``ARCHITECTURE.md`` §3.4).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
+import numpy as np
 import pandas as pd
 from pypfopt.efficient_frontier import EfficientFrontier
 
@@ -23,7 +25,13 @@ from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.models.covariance import ledoit_wolf
 from portfolio_analyzer.models.expected_returns import shrunk_expected_returns
 
-__all__ = ["MeanVarianceResult", "optimise"]
+__all__ = [
+    "MeanVarianceResult",
+    "NetOfTaxResult",
+    "bound_corners",
+    "optimise",
+    "optimise_net_of_tax",
+]
 
 
 @dataclass(frozen=True)
@@ -37,6 +45,40 @@ class MeanVarianceResult:
     sharpe: float
     method: str
     diagnostics: Diagnostics
+    corners: tuple[str, ...] = ()
+    """Weights the optimiser left on a bound: the constraint decides them, not
+    the data (legacy ``_mv_avviso_angoli``)."""
+
+
+@dataclass(frozen=True)
+class NetOfTaxResult:
+    """Mean-variance with the tax cost of selling in the objective."""
+
+    weights: dict[str, float]
+    expected_return: float
+    expected_vol: float
+    sharpe: float
+
+
+def bound_corners(
+    weights: Mapping[str, float],
+    bounds: Mapping[str, tuple[float, float]],
+    tickers: Sequence[str],
+    tolerance: float = 0.005,
+) -> list[str]:
+    """Which optimal weights sit on a (non-pinned) bound (legacy
+    ``_mv_avviso_angoli``)."""
+    out: list[str] = []
+    for t in tickers:
+        lo, hi = bounds[t]
+        if lo == hi:
+            continue
+        w = weights.get(t, 0.0)
+        if abs(w - hi) < tolerance and hi < 1.0:
+            out.append(f"{t} at maximum ({hi:.0%})")
+        elif abs(w - lo) < tolerance:
+            out.append(f"{t} at minimum ({lo:.0%})")
+    return out
 
 
 def optimise(
@@ -51,7 +93,7 @@ def optimise(
     mu_floor: float,
     mu_cap: float,
     mu_discount: float,
-    cash_like: Collection[str] = (),
+    cash_like_yields: Mapping[str, float] | None = None,
 ) -> MeanVarianceResult:
     """Constrained max-Sharpe optimisation with a minimum-volatility fallback
     (legacy ``_bl_ottimizza_mv`` calling ``_ottimizza_con_fallback``).
@@ -71,8 +113,7 @@ def optimise(
         floor=mu_floor,
         cap=mu_cap,
         discount=mu_discount,
-        cash_like=cash_like,
-        risk_free_rate=risk_free_rate,
+        cash_like_yields=cash_like_yields,
     )
     cov = ledoit_wolf(prices, frequency)
     weight_bounds = [bounds[t] for t in prices.columns]
@@ -97,6 +138,14 @@ def optimise(
         verbose=False, risk_free_rate=risk_free_rate
     )
 
+    corners = bound_corners(weights, bounds, list(prices.columns))
+    if corners:
+        diagnostics.warn(
+            "mv_on_constraints",
+            "Solution on the bounds: " + ", ".join(corners) + ". The bounds decide these weights.",
+            tickers=corners,
+        )
+
     return MeanVarianceResult(
         mu=mu,
         weights=weights,
@@ -105,4 +154,62 @@ def optimise(
         sharpe=sharpe,
         method=method,
         diagnostics=diagnostics,
+        corners=tuple(corners),
     )
+
+
+def optimise_net_of_tax(
+    prices: pd.DataFrame,
+    bounds: Mapping[str, tuple[float, float]],
+    frequency: int,
+    *,
+    current_weights: Mapping[str, float],
+    tax_cost: Mapping[str, float],
+    risk_aversion: float,
+    risk_free_rate: float,
+    long_term_return: float,
+    shrink_historical: float,
+    shrink_anchor: float,
+    mu_floor: float,
+    mu_cap: float,
+    mu_discount: float,
+    cash_like_yields: Mapping[str, float] | None = None,
+) -> NetOfTaxResult:
+    """Mean-variance with the tax cost of selling (legacy ``_mv_netto_tasse``).
+
+    Quadratic utility ``mu.w - risk_aversion/2 w'Sw`` minus
+    ``sum(tax_cost_i * max(0, w0_i - w_i))``: selling below the current weight
+    costs ``rate * unrealised gain``, spread over the cost horizon (the caller
+    passes that as ``tax_cost`` per unit of weight); buying costs nothing. The
+    objective differs from max-Sharpe, so it is not directly comparable with
+    :func:`optimise`; return and Sharpe are gross.
+    """
+    import cvxpy
+
+    cp: Any = cvxpy  # cvxpy's stubs miss the atoms used below
+
+    tickers = list(prices.columns)
+    mu = shrunk_expected_returns(
+        prices,
+        frequency,
+        long_term_return=long_term_return,
+        shrink_historical=shrink_historical,
+        shrink_anchor=shrink_anchor,
+        floor=mu_floor,
+        cap=mu_cap,
+        discount=mu_discount,
+        cash_like_yields=cash_like_yields,
+    )
+    cov = ledoit_wolf(prices, frequency)
+    w0 = np.array([current_weights[t] for t in tickers], dtype=float)
+    c = np.array([tax_cost[t] for t in tickers], dtype=float)
+
+    def fiscal_cost(w: Any, w0: Any, c: Any) -> Any:
+        return cp.sum(cp.multiply(c, cp.pos(w0 - w)))
+
+    ef = EfficientFrontier(mu, cov, weight_bounds=[bounds[t] for t in tickers])
+    ef.add_objective(fiscal_cost, w0=w0, c=c)
+    ef.max_quadratic_utility(risk_aversion=risk_aversion)
+    weights: dict[str, float] = dict(ef.clean_weights())
+    ret, vol, sharpe = ef.portfolio_performance(verbose=False, risk_free_rate=risk_free_rate)
+    return NetOfTaxResult(weights=weights, expected_return=ret, expected_vol=vol, sharpe=sharpe)

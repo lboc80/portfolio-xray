@@ -38,6 +38,7 @@ from portfolio_analyzer.models.frontier import (
     random_cloud,
 )
 from portfolio_analyzer.models.mean_variance import MeanVarianceResult
+from portfolio_analyzer.models.money_market import MoneyMarketYield, money_market_yield
 
 __all__ = [
     "BlackLittermanResult",
@@ -46,6 +47,7 @@ __all__ = [
     "FixedIncomePosition",
     "FrontierPoints",
     "MeanVarianceResult",
+    "MoneyMarketYield",
     "OptimalPoint",
     "ResolvedView",
     "ViewDiagnostic",
@@ -59,6 +61,7 @@ __all__ = [
     "ledoit_wolf",
     "max_feasible_return",
     "mean_variance",
+    "money_market_yield",
     "optimal_points",
     "parameters",
     "portfolio_metrics",

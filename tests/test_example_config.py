@@ -105,12 +105,35 @@ def test_bonds_views_scenarios_match_legacy(example: AppConfig, reference: dict[
     assert [view.asset, view.benchmark] == lv["asset"]
     assert (view.expected_return, view.confidence) == (lv["rendimento"], lv["confidenza"])
 
+    # v4.9+: the scenarios are generated from the CSV around the core funds;
+    # only the hand-written extras live in the config.
+    assert [example.resolve_key(k) for k in example.scenarios.core] == [
+        example.isin_of(t) for t in lc["EF_NUCLEO"]
+    ]
+    assert (
+        example.instruments[example.isin_of("XEON.DE") or ""].tax_rate
+        == (lc["ALIQUOTE_FISCALI"]["XEON.DE"])
+    )
+    assert example.model.tax_default_rate == reference["meta"]["model_config"]["aliquota_default"]
+    assert (
+        example.model.mv_cost_horizon_years
+        == (reference["meta"]["model_config"]["mv_orizzonte_costi_anni"])
+    )
     scen = example.scenarios.frontier
     assert [s.name for s in scen] == [s["nome"] for s in lc["EF_SCENARI"]]
     for s, ls in zip(scen, lc["EF_SCENARI"], strict=True):
-        assert {k: ("all" if v == "tutto" else v) for k, v in ls["da"].items()} == s.sell
+        assert {k: ("all" if v == "tutto" else v) for k, v in ls.get("da", {}).items()} == s.sell
         assert s.buy == ls["a"] and s.new_money == ls.get("denaro_nuovo", 0.0)
+    bl = example.model.black_litterman
+    assert (
+        example.ticker_of(bl.benchmark or "") == reference["meta"]["model_config"]["bl_benchmark"]
+    )
 
+
+def test_parametric_stress_scenarios_match_legacy(
+    example: AppConfig, reference: dict[str, Any]
+) -> None:
+    lc = reference["legacy_config"]
     param = example.model.stress.parametric
     assert len(param) == len(lc["ST_SCENARI_PARAMETRICI"])
     for s, (_, ls) in zip(param, lc["ST_SCENARI_PARAMETRICI"].items(), strict=True):
@@ -119,10 +142,6 @@ def test_bonds_views_scenarios_match_legacy(example: AppConfig, reference: dict[
             ls["shock_tassi_bps"],
             ls["extra"],
         )
-    bl = example.model.black_litterman
-    assert (
-        example.ticker_of(bl.benchmark or "") == reference["meta"]["model_config"]["bl_benchmark"]
-    )
 
 
 def test_model_section_matches_defaults(example: AppConfig) -> None:

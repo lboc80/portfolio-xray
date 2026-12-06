@@ -9,11 +9,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.models.mean_variance import optimise
+from portfolio_analyzer.models.mean_variance import (
+    bound_corners,
+    optimise,
+    optimise_net_of_tax,
+)
 from portfolio_analyzer.prices.panel import estimation_panel
 from tests.reference_shapes import to_frame
 
-CASH_LIKE = {"XEON.DE"}
+# measured yield of XEON.DE in the reference run (reference["money_market_yields"])
+CASH_YIELDS = {"XEON.DE": 0.01970003810747034}
 
 
 # --------------------------------------------------------------- regression
@@ -36,7 +41,7 @@ def test_mean_variance_matches_the_legacy_reference(reference: dict[str, Any]) -
         mu_floor=model_config["mu_floor"],
         mu_cap=model_config["mu_cap"],
         mu_discount=model_config["sconto_mu_frontiera"],
-        cash_like=CASH_LIKE,
+        cash_like_yields=CASH_YIELDS,
     )
 
     expected_weights = reference["mean_variance"]["weights"]
@@ -48,7 +53,48 @@ def test_mean_variance_matches_the_legacy_reference(reference: dict[str, Any]) -
     )
 
     assert "Max Sharpe" in result.method
-    assert result.diagnostics.codes() == []
+    # v4.10 warns when the optimum sits on the bounds (here several do).
+    ref_corners = reference["mean_variance"]["corners"]
+    assert [c.split(" ")[0] for c in result.corners] == [c.split(" ")[0] for c in ref_corners]
+    assert result.diagnostics.codes() == ["mv_on_constraints"]
+
+
+def test_net_of_tax_matches_the_legacy_reference(reference: dict[str, Any]) -> None:
+    panel = to_frame(reference["prices"]["model_panel_10y"])
+    weekly, freq = estimation_panel(panel, weekly=True)
+    bounds = {ticker: tuple(b) for ticker, b in reference["bounds"].items()}
+    cfg = reference["meta"]["model_config"]
+    ref = reference["mean_variance"]["net_of_tax"]
+    horizon = cfg["mv_orizzonte_costi_anni"]
+    cost = {t: ref["tax_rates"][t] * ref["gain_per_euro"][t] / horizon for t in ref["tax_rates"]}
+
+    result = optimise_net_of_tax(
+        weekly,
+        bounds,
+        freq,
+        current_weights=ref["current_weights"],
+        tax_cost=cost,
+        risk_aversion=cfg["bl_delta"],
+        risk_free_rate=cfg["risk_free_rate"],
+        long_term_return=cfg["long_term_return"],
+        shrink_historical=cfg["mu_shrink_storico"],
+        shrink_anchor=cfg["mu_shrink_ancora"],
+        mu_floor=cfg["mu_floor"],
+        mu_cap=cfg["mu_cap"],
+        mu_discount=cfg["sconto_mu_frontiera"],
+        cash_like_yields=CASH_YIELDS,
+    )
+    assert result.weights == pytest.approx(ref["weights"], abs=1e-5)
+    assert [result.expected_return, result.expected_vol, result.sharpe] == pytest.approx(
+        ref["performance"], rel=1e-4
+    )
+
+
+def test_bound_corners() -> None:
+    bounds = {"A": (0.0, 0.5), "B": (0.1, 0.1), "C": (0.0, 1.0), "D": (0.2, 0.6)}
+    weights = {"A": 0.5, "B": 0.1, "C": 0.2, "D": 0.2}
+    got = bound_corners(weights, bounds, ["A", "B", "C", "D"])
+    assert got == ["A at maximum (50%)", "D at minimum (20%)"]  # pinned B is never a corner
 
 
 def test_mean_variance_weights_sum_to_one_and_respect_bounds(reference: dict[str, Any]) -> None:
@@ -68,13 +114,15 @@ def test_mean_variance_weights_sum_to_one_and_respect_bounds(reference: dict[str
         mu_floor=model_config["mu_floor"],
         mu_cap=model_config["mu_cap"],
         mu_discount=model_config["sconto_mu_frontiera"],
-        cash_like=CASH_LIKE,
+        cash_like_yields=CASH_YIELDS,
     )
 
-    assert sum(result.weights.values()) == pytest.approx(1.0, abs=1e-6)
+    # ``clean_weights`` rounds to 5 decimals, and a pinned (w, w) money-market
+    # bound is not a 5-decimal number: allow the rounding in both checks.
+    assert sum(result.weights.values()) == pytest.approx(1.0, abs=1e-4)
     for ticker, weight in result.weights.items():
         lo, hi = bounds[ticker]
-        assert lo - 1e-6 <= weight <= hi + 1e-6
+        assert lo - 1e-5 <= weight <= hi + 1e-5
 
 
 # --------------------------------------------------------------- min-vol fallback
@@ -127,7 +175,7 @@ def test_falls_back_to_min_volatility_when_infeasible() -> None:
 
 
 # --------------------------------------------------------------- cash-like cap
-def test_cash_like_caps_mu_at_risk_free_rate() -> None:
+def test_cash_like_yield_replaces_the_estimated_mu() -> None:
     prices = _synthetic_panel()
     prices = prices.rename(columns={"C": "CASH"})
     bounds = {"A": (0.0, 1.0), "B": (0.0, 1.0), "CASH": (0.0, 1.0)}
@@ -141,10 +189,10 @@ def test_cash_like_caps_mu_at_risk_free_rate() -> None:
         "mu_discount": 0.65,
     }
 
-    uncapped = optimise(prices, bounds, 52, **kwargs)
-    capped = optimise(prices, bounds, 52, cash_like={"CASH"}, **kwargs)
+    plain = optimise(prices, bounds, 52, **kwargs)
+    measured = optimise(prices, bounds, 52, cash_like_yields={"CASH": 0.0123}, **kwargs)
 
-    assert uncapped.mu["CASH"] > 0.02  # the test is only meaningful if this holds
-    assert capped.mu["CASH"] == pytest.approx(0.02)
-    assert capped.mu["A"] == pytest.approx(uncapped.mu["A"])
-    assert capped.mu["B"] == pytest.approx(uncapped.mu["B"])
+    assert plain.mu["CASH"] != pytest.approx(0.0123)  # meaningful only if this holds
+    assert measured.mu["CASH"] == pytest.approx(0.0123)
+    assert measured.mu["A"] == pytest.approx(plain.mu["A"])
+    assert measured.mu["B"] == pytest.approx(plain.mu["B"])

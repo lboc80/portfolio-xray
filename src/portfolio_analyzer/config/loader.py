@@ -173,6 +173,13 @@ def validate(config: AppConfig, diagnostics: Diagnostics | None = None) -> list[
                     f"view {n}: {key!r} is not a configured instrument, the view will be skipped",
                     key=key,
                 )
+    for key in config.scenarios.core:
+        if config.resolve_key(key) is None:
+            diagnostics.warn(
+                "unknown_scenario_instrument",
+                f"scenarios.core: {key!r} is not a configured instrument",
+                key=key,
+            )
     for scen in config.scenarios.frontier:
         for key in list(scen.sell) + list(scen.buy):
             if config.resolve_key(key) is None:

@@ -127,3 +127,31 @@ def test_frontier(analysis: Any, reference: dict[str, Any]) -> None:
     assert analysis.frontier.points.max_sharpe.sharpe == pytest.approx(
         reference["frontier"]["max_sharpe"]["sharpe"], rel=1e-6
     )
+
+
+def test_frontier_scenarios_with_tax_and_bounds_flag(
+    analysis: Any, reference: dict[str, Any]
+) -> None:
+    ref = reference["frontier"]["scenarios"]
+    got = analysis.frontier.scenarios
+    assert len(got) == len(ref)
+    for sc, r in zip(got, ref, strict=True):
+        if "skipped" in r:
+            assert sc.metrics is None
+            continue
+        assert sc.metrics is not None
+        assert sc.metrics[2] == pytest.approx(r["sharpe"], rel=1e-6)
+        assert sc.delta_sharpe == pytest.approx(r["delta_sharpe"], rel=1e-6)
+        assert sc.tax == pytest.approx(r["tax"], rel=1e-9, abs=1e-9)
+        assert bool(sc.out_of_bounds) == r["out_of_bounds"]
+
+
+def test_mean_variance_net_of_tax(analysis: Any, reference: dict[str, Any]) -> None:
+    ref = reference["mean_variance"]["net_of_tax"]
+    net = analysis.mean_variance_net_of_tax
+    assert net is not None
+    assert net.result.weights == pytest.approx(ref["weights"], abs=1e-5)
+    assert net.tax_due == pytest.approx(ref["tax_due"], rel=1e-4)
+    assert net.tax_rate == pytest.approx(ref["tax_rates"])
+    assert analysis.mean_variance.diagnostics.has("mv_on_constraints")
+    assert len(analysis.mean_variance.corners) == len(reference["mean_variance"]["corners"])

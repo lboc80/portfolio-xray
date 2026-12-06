@@ -62,7 +62,7 @@ def test_optimiser_weights_are_feasible(reference: dict[str, Any]) -> None:
         assert sum(w.values()) == APPROX(1.0, abs=1e-4)
         for t, x in w.items():
             lo, hi = bounds[t]
-            assert lo - 1e-6 <= x <= hi + 1e-6, (section, t, x)
+            assert lo - 1e-5 <= x <= hi + 1e-5, (section, t, x)  # weights rounded to 5 decimals
         ret, vol, sharpe = reference[section]["performance"]
         assert vol > 0 and sharpe == APPROX((ret - 0.035) / vol, rel=1e-9)
     sm = reference["section_metrics"]["Black-Litterman"]
@@ -111,7 +111,7 @@ def test_monte_carlo(reference: dict[str, Any]) -> None:
     mv = mc["simulations"]["multivariate"]
     assert m["p50_mv"] == mv["percentiles"]["50"] and m["cvar5_mv"] == mv["cvar5"]
     assert m["prob_sotto_capitale"] == mv["prob_below_invested"]
-    assert mc["rebalance_steps"] == list(range(12, 120, 12))
+    assert mc["rebalance_steps"] == list(range(11, 119, 12))  # v4.10: t - 1
     assert len(mc["multivariate_params"]["asset_order"]) == 8
 
 
