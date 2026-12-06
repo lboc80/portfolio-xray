@@ -1,22 +1,20 @@
 """Regression of the factor beta regression against the legacy.
 
 The numbers come from ``tests/fixtures/reference.json``, produced by the
-legacy script (``run_factor_exposure``) on the reference scenario with the
-clock frozen at 2025-06-30.
+legacy script on the reference scenario with the clock frozen at 2025-06-30.
 
 ``factors.py`` receives already-resolved weekly log-return series; here the
-legacy's own per-asset series selection (``_rend_sett``, with its young-
-listing proxy fallback) is reproduced with the same ``fetch`` pattern as
+legacy's own per-asset series selection (with its young-listing proxy
+fallback) is reproduced with the same ``fetch`` pattern as
 ``tests/test_prices_splice.py``, using an interval of ``"1wk"`` (not a
 resample of an already-weekly series), since the legacy's weekly return is a
 *log-return* aggregated by ISO week
 (``r.index.to_period("W").groupby(level=0).sum()``), not a price resample.
 
-Unlike every other price consumer in this codebase, ``_rend_sett`` does
-**not** convert USD-quoted tickers to EUR (no ``serie_in_eur`` call): it
-feeds ``scarica_serie_singola``'s raw-currency close straight into the log
-return. This was confirmed by running the legacy's own
-``scarica_serie_singola`` under the reference scenario and diffing it
+Unlike every other price consumer in this codebase, that selection does
+**not** convert USD-quoted tickers to EUR: it feeds the raw-currency close
+straight into the log return. This was confirmed by running the legacy's own
+series download under the reference scenario and diffing it
 against a EUR-converted version: the converted version differs from
 ``reference.json`` by a roughly constant ~0.036 per week (the weekly EUR/USD
 log return), the unconverted one matches exactly. It mixes an EUR asset
@@ -41,12 +39,12 @@ from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_sce
 #: The scenario serves this ETF from Yahoo with injected bad data (see
 #: ``tests/test_prices_splice.py``).
 DIRTY = "QDVE.DE"
-#: Legacy ``TICKER_MONETARI``.
+#: The cash-like funds of the example portfolio.
 CASH_LIKE = {"XEON.DE"}
-#: Legacy ``PROXY_LUNGO`` (mirrors ``tests/test_risk_montecarlo.py``'s
+#: Long-history proxies (mirrors ``tests/test_risk_montecarlo.py``'s
 #: ``PROXIES``, confirmed equal to ``reference["legacy_config"]["PROXY_LUNGO"]``):
 #: the long-history proxy used for an ETF whose own listing is too young.
-PROXY_LUNGO: dict[str, str | None] = {
+LONG_PROXIES: dict[str, str | None] = {
     "EUNL.DE": "URTH",
     "SXR8.DE": "SPY",
     "IS3N.DE": "EEM",
@@ -79,11 +77,10 @@ def make_fetch(scenario: ReferenceScenario):  # type: ignore[no-untyped-def]
 
 
 def _weekly_log_returns(ticker: str, fetch: Any) -> pd.Series | None:
-    """Legacy ``_rend_sett``: 3y weekly log returns of ``ticker``, summed
-    within each ISO week (``r.index.to_period("W").groupby(level=0).sum()``)
-    rather than a price resample, on an already-weekly-fetched series
-    (``scarica_serie_singola(tkr, period="3y", interval="1wk")``). No EUR
-    conversion (see the module docstring)."""
+    """3y weekly log returns of ``ticker``, summed within each ISO week
+    (``r.index.to_period("W").groupby(level=0).sum()``) rather than a price
+    resample, on an already-weekly-fetched series (period ``"3y"``, interval
+    ``"1wk"``). No EUR conversion (see the module docstring)."""
     series = fetch(ticker, "3y", "1wk")
     if series is None or len(series) < 2:
         return None
@@ -94,12 +91,12 @@ def _weekly_log_returns(ticker: str, fetch: Any) -> pd.Series | None:
 
 
 def _resolve_asset_series(ticker: str, fetch: Any) -> tuple[pd.Series | None, str | None]:
-    """Legacy per-asset selection: the ticker's own 3y weekly log returns,
-    or its ``PROXY_LUNGO`` entry's when the direct history has fewer than 52
+    """Per-asset selection: the ticker's own 3y weekly log returns,
+    or its long-history proxy's when the direct history has fewer than 52
     weekly observations (a listing younger than ~1 year). Returns ``(series,
     proxy_used)`` with ``proxy_used`` ``None`` when no fallback was needed."""
     r = _weekly_log_returns(ticker, fetch)
-    proxy = PROXY_LUNGO.get(ticker)
+    proxy = LONG_PROXIES.get(ticker)
     if (r is None or len(r) < 52) and proxy:
         rp = _weekly_log_returns(proxy, fetch)
         if rp is not None:
@@ -144,7 +141,7 @@ def test_no_ticker_needs_the_young_listing_fallback(
 ) -> None:
     """All 8 example ETFs listed well before the 3y window ending 2025-06-30
     (the youngest, IUSN.DE, launched 2018-03-27); none needs its
-    ``PROXY_LUNGO`` fallback here, unlike the price-splice tests (which use a
+    long-history proxy fallback here, unlike the price-splice tests (which use a
     ``min_months_direct * 5`` = 10y threshold and do exercise it). This is a
     regression guard: if the synthetic universe's start dates ever change so
     that a fallback *is* exercised, this test documents that shift instead of

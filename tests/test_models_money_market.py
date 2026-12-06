@@ -1,4 +1,4 @@
-"""Measured money-market yield (legacy v4.10 ``rendimento_monetario``)."""
+"""Measured money-market yield."""
 
 from __future__ import annotations
 

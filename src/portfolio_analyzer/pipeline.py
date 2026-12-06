@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
@@ -30,6 +30,23 @@ from portfolio_analyzer.fixed_income.duration import modified_duration
 from portfolio_analyzer.fixed_income.settlement import settlement_date
 from portfolio_analyzer.fixed_income.ytm import yield_to_maturity
 from portfolio_analyzer.importers.registry import load_portfolio
+from portfolio_analyzer.lookthrough.aggregate import (
+    Concentration,
+    CoverageSummary,
+    FundInput,
+    build_lookthrough,
+    by_company,
+    concentration_metrics,
+    coverage_summary,
+)
+from portfolio_analyzer.lookthrough.base import HttpGet
+from portfolio_analyzer.lookthrough.fetch import holdings_for_instrument
+from portfolio_analyzer.lookthrough.overlap import (
+    OverlapSummary,
+    overlap_summary,
+    pairwise_overlap,
+    venn_geometry,
+)
 from portfolio_analyzer.models import black_litterman, frontier, mean_variance
 from portfolio_analyzer.models.black_litterman import BlackLittermanResult, ResolvedView
 from portfolio_analyzer.models.blend import (
@@ -59,6 +76,7 @@ from portfolio_analyzer.prices.base import Interval, Period
 from portfolio_analyzer.prices.ecb import EcbFxProvider
 from portfolio_analyzer.prices.fx import eurusd
 from portfolio_analyzer.prices.fx import to_eur as fx_to_eur
+from portfolio_analyzer.prices.http import http_get
 from portfolio_analyzer.prices.justetf import JustEtfProvider
 from portfolio_analyzer.prices.panel import SeriesFetcher, estimation_panel, model_panel
 from portfolio_analyzer.prices.splice import build_extended_panel
@@ -90,7 +108,13 @@ from portfolio_analyzer.risk.stress import (
     uncovered_weights,
 )
 
-__all__ = ["PortfolioAnalysis", "ProgressCallback", "run_analysis"]
+__all__ = [
+    "LookthroughSection",
+    "PortfolioAnalysis",
+    "ProgressCallback",
+    "run_analysis",
+    "run_lookthrough",
+]
 
 ProgressCallback = Callable[[str], None]
 """Called with a short English label before each stage starts (for a CLI
@@ -170,6 +194,21 @@ class TaxAwareSection:
 
 
 @dataclass(frozen=True)
+class LookthroughSection:
+    """What the funds hold, aggregated: companies, countries, sectors,
+    concentration and overlap."""
+
+    rows: pd.DataFrame
+    coverage: pd.DataFrame
+    coverage_summary: CoverageSummary
+    companies: pd.DataFrame
+    concentration: Concentration
+    pairs: pd.DataFrame
+    venn: pd.DataFrame
+    overlap: OverlapSummary | None
+
+
+@dataclass(frozen=True)
 class PortfolioAnalysis:
     """Everything one run of the suite produces."""
 
@@ -202,6 +241,9 @@ class PortfolioAnalysis:
     stress: StressSection
     monte_carlo: MonteCarloSection
     frontier: FrontierSection
+    lookthrough: LookthroughSection | None = None
+    """``None`` when disabled, when no equity fund is left, or when the
+    itemised holdings cover too little of the equity (see ``diagnostics``)."""
     diagnostics: Diagnostics = field(default_factory=Diagnostics)
 
 
@@ -428,6 +470,16 @@ def run_analysis(
         diagnostics,
     )
 
+    stage("Looking through the funds")
+    lookthrough = run_lookthrough(
+        config,
+        values,
+        total_value,
+        isin_by_ticker,
+        benchmark=_benchmark_ticker(config, model.black_litterman.benchmark, ticker_by_isin),
+        diagnostics=diagnostics,
+    )
+
     stage("Done")
     return PortfolioAnalysis(
         portfolio=portfolio,
@@ -456,11 +508,95 @@ def run_analysis(
         stress=stress,
         monte_carlo=monte_carlo,
         frontier=frontier_section,
+        lookthrough=lookthrough,
         diagnostics=diagnostics,
     )
 
 
 # ------------------------------------------------------------------ helpers
+def run_lookthrough(
+    config: AppConfig,
+    values: dict[str, float],
+    total_value: float,
+    isin_by_ticker: dict[str, str],
+    *,
+    benchmark: str | None = None,
+    get: HttpGet = http_get,
+    now: Callable[[], datetime] = datetime.now,
+    diagnostics: Diagnostics | None = None,
+) -> LookthroughSection | None:
+    """Look through the equity funds to the companies, countries and sectors
+    behind them, and measure concentration and overlap.
+
+    ``values`` are all fund positions (ticker-keyed); cash-like funds count
+    for the concentration between funds but are not looked through. Returns
+    ``None`` (with a diagnostic) when the look-through is disabled, there is
+    no equity fund, or the itemised holdings cover less of the equity than
+    ``lookthrough.min_coverage``: companies, countries and sectors would not
+    be representative.
+    """
+    diag = diagnostics if diagnostics is not None else Diagnostics()
+    cfg = config.model.lookthrough
+    if not cfg.enabled:
+        return None
+    cash_like = {c.ticker for c in config.instruments.values() if c.cash_like and c.ticker}
+    equity = {t: v for t, v in values.items() if t not in cash_like}
+    if not equity:
+        diag.info("lookthrough_no_equity", "No equity fund to look through.")
+        return None
+
+    funds: list[FundInput] = []
+    for ticker, value in equity.items():
+        isin = isin_by_ticker.get(ticker, ticker)
+        instrument = config.instruments.get(isin)
+        held = holdings_for_instrument(
+            ticker,
+            isin,
+            instrument.holdings_sources if instrument else [],
+            holdings_dir=Path(cfg.holdings_dir),
+            cache_days=cfg.cache_days,
+            get=get,
+            now=now,
+            reject_countries=instrument.holdings_reject_countries if instrument else (),
+            diagnostics=diag,
+        )
+        funds.append(FundInput(ticker, value, held))
+
+    rows, coverage = build_lookthrough(funds)
+    summary = coverage_summary(coverage)
+    if summary.fraction < cfg.min_coverage:
+        diag.warn(
+            "lookthrough_low_coverage",
+            f"Holdings cover only {summary.fraction:.0%} of the equity "
+            f"(minimum {cfg.min_coverage:.0%}): companies, countries and sectors "
+            "would not be representative, so they are skipped.",
+            coverage=summary.fraction,
+            minimum=cfg.min_coverage,
+        )
+        return None
+
+    companies = by_company(rows)
+    concentration = concentration_metrics(
+        values,
+        rows,
+        companies,
+        total_value,
+        highlight_patterns=cfg.highlight_group.patterns,
+        benchmark=benchmark,
+    )
+    pairs, _ = pairwise_overlap(rows)
+    return LookthroughSection(
+        rows=rows,
+        coverage=coverage,
+        coverage_summary=summary,
+        companies=companies,
+        concentration=concentration,
+        pairs=pairs,
+        venn=venn_geometry(pairs),
+        overlap=overlap_summary(rows),
+    )
+
+
 def _resolve_as_of(as_of: date | None, portfolio: Portfolio) -> date:
     if as_of is not None:
         return as_of
@@ -538,8 +674,7 @@ def _money_market_yields(
     diagnostics: Diagnostics,
 ) -> dict[str, float]:
     """Measured yield of each money-market fund: one value shared by
-    mean-variance, the frontier and the Monte Carlo (legacy v4.10
-    ``rendimento_monetario``)."""
+    mean-variance, the frontier and the Monte Carlo."""
     model = config.model
     out: dict[str, float] = {}
     for ticker in sorted(cash_like):

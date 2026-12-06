@@ -1,7 +1,7 @@
 """Marginal/component/percentage risk contribution and diversification
-metrics (legacy ``_rd_decomponi``, ``_rd_diversificazione``).
+metrics.
 
-The equity/fixed-income blend (legacy ``_rd_effetto_bond``) is not
+The equity/fixed-income blend is not
 reimplemented here: it is the same arithmetic as the Black-Litterman/MV
 "total performance" blend, and lives once in
 ``portfolio_analyzer.models.blend.bond_effect`` /
@@ -24,11 +24,11 @@ def decompose(
     cov: pd.DataFrame, values: Mapping[str, float]
 ) -> tuple[pd.DataFrame, float, np.ndarray, np.ndarray]:
     """Risk decomposition of a portfolio given its covariance matrix and
-    capital values (legacy ``_rd_decomponi``).
+    capital values.
 
     Returns ``(df, portfolio_vol, weights, asset_vols)`` where ``df`` has
-    columns ``Ticker, Peso_cap, Vol_singola, MCTR, CCTR, Pct_rischio, Ratio``
-    sorted by ``Pct_rischio`` descending, and ``weights``/``asset_vols``
+    columns ``Ticker, Weight, Standalone_vol, MCTR, CCTR, Risk_share, Ratio``
+    sorted by ``Risk_share`` descending, and ``weights``/``asset_vols``
     align with ``cov.columns`` (unsorted, capital-weight order).
     """
     tickers = list(cov.columns)
@@ -46,15 +46,15 @@ def decompose(
         pd.DataFrame(
             {
                 "Ticker": tickers,
-                "Peso_cap": w,
-                "Vol_singola": vol_asset,
+                "Weight": w,
+                "Standalone_vol": vol_asset,
                 "MCTR": mctr,
                 "CCTR": cctr,
-                "Pct_rischio": pct_risk,
+                "Risk_share": pct_risk,
                 "Ratio": pct_risk / w,
             }
         )
-        .sort_values("Pct_rischio", ascending=False)
+        .sort_values("Risk_share", ascending=False)
         .reset_index(drop=True)
     )
     return df, vol_p, w, vol_asset
@@ -63,10 +63,9 @@ def decompose(
 def diversification_metrics(
     df: pd.DataFrame, weights: np.ndarray, asset_vols: np.ndarray, portfolio_vol: float
 ) -> dict[str, float]:
-    """Diversification ratio and effective number of bets (legacy
-    ``_rd_diversificazione``)."""
+    """Diversification ratio and effective number of bets."""
     return {
         "div_ratio": float(weights @ asset_vols) / portfolio_vol,
-        "enb": 1.0 / float(np.sum(df["Pct_rischio"].to_numpy() ** 2)),
+        "enb": 1.0 / float(np.sum(df["Risk_share"].to_numpy() ** 2)),
         "n_asset": float(len(weights)),
     }

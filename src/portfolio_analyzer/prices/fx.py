@@ -1,5 +1,4 @@
-"""Currency conversion to EUR (legacy ``cambio_eurusd``, ``valuta_ticker``,
-``_AVVISO_FX`` / ``serie_in_eur``).
+"""Currency conversion to EUR.
 
 The legacy converts USD-quoted proxies by dividing the price by the EUR/USD
 rate (USD per EUR); other foreign currencies are left as they are with a
@@ -69,7 +68,7 @@ def to_eur(
     ``enabled`` is false. A currency other than USD is left as is with an
     ``fx_unsupported_currency`` note; a USD series without a rate is left as
     is with an ``fx_missing`` warning. Both are recorded once per ``seen`` set
-    (the caller keeps one per run, like the legacy ``_AVVISO_FX`` global);
+    (the caller keeps one per run);
     without ``seen`` every call records its note.
     """
     if series is None or len(series) == 0 or not enabled:

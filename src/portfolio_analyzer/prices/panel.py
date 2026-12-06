@@ -1,5 +1,4 @@
-"""Price panels and multi-source series fetching (legacy ``scarica_prezzi``,
-``scarica_serie_singola``, ``prezzi_modello`` and ``ricampiona_per_stima``).
+"""Price panels and multi-source series fetching.
 
 The :class:`SeriesFetcher` orchestrates multiple
 :class:`~portfolio_analyzer.prices.base.PriceProvider` sources according to
@@ -39,7 +38,7 @@ _ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 class SeriesFetcher:
     """Multi-source price fetcher with caching, source ordering and spike cleaning.
 
-    Ports the orchestration of the legacy ``scarica_serie_singola``:
+    Orchestration of one series fetch:
     1. Checks the :class:`~portfolio_analyzer.prices.cache.SeriesCache`.
     2. Tries sources in ``sources`` order (typically ``("justetf", "yahoo")``).
        - For ``"justetf"``: only consulted if an ISIN is known (directly or via
@@ -75,7 +74,7 @@ class SeriesFetcher:
         self.diagnostics = Diagnostics() if diagnostics is None else diagnostics
         #: Requested ticker -> provenance label, e.g. "justETF" or "Yahoo (SWDA.MI)"
         self.price_source_by_ticker: dict[str, str] = {}
-        #: Requested ticker -> alternative Yahoo symbol actually used (legacy _SIMBOLO_USATO)
+        #: Requested ticker -> alternative Yahoo symbol actually used
         self.yahoo_symbol_used: dict[str, str] = {}
 
     def fetch(
@@ -141,7 +140,7 @@ class SeriesFetcher:
     def get(
         self, symbol: str, period: Period = "max", interval: Interval = "1d"
     ) -> pd.Series | None:
-        """Fetch the close-price series for ``symbol`` (legacy ``scarica_serie_singola``)."""
+        """Fetch the close-price series for ``symbol``."""
         ps = self.fetch(symbol, period=period, interval=interval)
         return None if ps is None else ps.series.copy()
 
@@ -158,7 +157,7 @@ def download_panel(
     period: Period = "10y",
     interval: Interval = "1d",
 ) -> pd.DataFrame:
-    """Download a panel of prices without proxy extension (legacy ``scarica_prezzi``).
+    """Download a panel of prices without proxy extension.
 
     Returns a :class:`pandas.DataFrame` indexed by ascending date containing all
     tickers for which data was found.
@@ -185,7 +184,7 @@ def model_panel(
     ffill_limit: int = 5,
     diagnostics: Diagnostics | None = None,
 ) -> pd.DataFrame:
-    """Build or prepare the daily model price panel (legacy ``prezzi_modello``).
+    """Build or prepare the daily model price panel.
 
     Cuts the common history to ``years`` (measured from the last observation date
     backwards), forwards-fills missing dates for non-overlapping exchange holidays
@@ -256,7 +255,7 @@ def estimation_panel(
     panel: pd.DataFrame,
     weekly: bool = True,
 ) -> tuple[pd.DataFrame, int]:
-    """Resample price panel for covariance estimation (legacy ``ricampiona_per_stima``).
+    """Resample price panel for covariance estimation.
 
     When ``weekly=True`` (default), resamples to Friday closes (``W-FRI``),
     reducing spurious decorrelation between US and European markets due to time-zone

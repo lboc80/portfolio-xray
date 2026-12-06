@@ -1,11 +1,10 @@
-"""Regression of the stress-testing unit against the legacy reference
-(``_st_variazione_periodo``, ``_serie_copre_inizio``, ``_st_replay_storico``,
-``_st_stampa_fonti``, ``_st_stima_beta``, ``_st_perdita_bond``,
-``_st_esegui_storici``, ``_st_esegui_parametrici``).
+"""Regression of the stress-testing unit against the reference numbers
+(period change, replay source selection, uncovered weights, betas, bond loss,
+historical and parametric results).
 
 The legacy versions of the replay and beta functions fetch their own price
-series over the network (``scarica_serie_singola``/``serie_in_eur``); the
-ported functions take already-fetched series as plain arguments (see the
+series over the network; the ported functions take already-fetched series as
+plain arguments (see the
 module docstring of ``portfolio_analyzer.risk.stress``). So this test builds
 the ``candidates``/``proxy_series``/``fallback_series``/``market_series``
 mappings itself from the same synthetic fakes the legacy reference was
@@ -82,7 +81,7 @@ def _direct(scenario: ReferenceScenario, ticker: str, period: Period, interval: 
 
 
 def _to_eur(scenario: ReferenceScenario, series: Any, ticker: str, interval: Interval) -> Any:
-    """The legacy ``serie_in_eur`` for the USD tickers of the scenario
+    """The legacy run's EUR conversion for the USD tickers of the scenario
     (mirrors ``make_to_eur`` in ``tests/test_prices_splice.py``)."""
     if ticker not in _USD_TICKERS or series is None:
         return series

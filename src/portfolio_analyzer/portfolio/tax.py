@@ -1,5 +1,4 @@
-"""Capital-gains tax on selling funds (legacy ``aliquota``,
-``plusvalenza_per_euro`` and ``tasse_vendita``).
+"""Capital-gains tax on selling funds.
 
 Pure arithmetic on the broker's average carrying cost. Losses are not
 offset: a fund held at a loss has a zero gain per euro and costs no tax (fund

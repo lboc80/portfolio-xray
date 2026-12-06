@@ -1,14 +1,11 @@
 """Regression of the Monte Carlo simulation against the legacy.
 
 The numbers come from ``tests/fixtures/reference.json``, produced by the
-legacy script (``_mc_stima_parametri``, ``_mc_simula_gbm``,
-``_mc_storia_mercato``, ``_mc_simula_bootstrap``, ``_mc_simula_multivariata``,
-``_mc_riassumi``) on the reference scenario with the clock frozen at
+legacy script on the reference scenario with the clock frozen at
 2025-06-30.
 
-``montecarlo.py`` is pure: the legacy fetches its own monthly panel inside
-``_mc_stima_parametri`` (via ``prepara_prezzi_estesi``) and its own candidate
-series inside ``_mc_storia_mercato``; here that fetching is reproduced with
+``montecarlo.py`` is pure: the legacy fetches its own monthly panel and its
+own candidate series; here that fetching is reproduced with
 the same ``fetch``/``to_eur`` pattern as ``tests/test_prices_splice.py``, and
 the panel/candidates are then fed to the pure port functions.
 """
@@ -39,7 +36,7 @@ from portfolio_analyzer.risk.montecarlo import (
 )
 from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
 
-#: The legacy ``PROXY_LUNGO``/``PROXY_LUNGO_FALLBACK`` for the 8 example
+#: The long-history proxies and their fallbacks for the 8 example
 #: ETFs (mirrors ``tests/test_prices_splice.py``'s ``PROXIES``/``FALLBACKS``,
 #: confirmed equal to ``reference["legacy_config"]["PROXY_LUNGO"]``).
 PROXIES: dict[str, str | None] = {
@@ -85,7 +82,7 @@ def make_fetch(scenario: ReferenceScenario):  # type: ignore[no-untyped-def]
 
 
 def make_to_eur(scenario: ReferenceScenario):  # type: ignore[no-untyped-def]
-    """The legacy ``serie_in_eur`` for every USD-quoted ticker of the
+    """The legacy run's EUR conversion for every USD-quoted ticker of the
     synthetic universe (determined from its registered currency, rather than
     a hardcoded ticker list, since this file also needs the market-history
     candidates ``ACWI``/``IWDA.L`` that ``test_prices_splice.py`` does not)."""
@@ -122,9 +119,8 @@ def tickers(reference: dict[str, Any]) -> list[str]:
 def monthly_panel(
     scenario: ReferenceScenario, tickers: list[str], model_config: dict[str, Any]
 ) -> pd.DataFrame:
-    """The extended monthly panel ``_mc_stima_parametri`` builds via
-    ``prepara_prezzi_estesi(tickers, interval="1mo", ...)`` then ``px =
-    px[tickers]``."""
+    """The extended monthly panel the reference run builds: monthly prices with
+    proxy extension, restricted to ``tickers``."""
     fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
     panel, _sources = build_extended_panel(
         tickers,
@@ -163,8 +159,8 @@ def mc_params(
 
 @pytest.fixture(scope="module")
 def market_hist(scenario: ReferenceScenario) -> np.ndarray | None:
-    """The candidate series of ``_mc_storia_mercato``: ``URTH``, ``ACWI``,
-    ``IWDA.L`` monthly, EUR-converted."""
+    """The market-history candidate series: ``URTH``, ``ACWI``, ``IWDA.L``
+    monthly, EUR-converted."""
     fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
     candidates: list[pd.Series | None] = []
     for ticker in ("URTH", "ACWI", "IWDA.L"):
@@ -228,7 +224,8 @@ def multivariate_traj(
     mc_params: MonteCarloParameters, reference: dict[str, Any], model_config: dict[str, Any]
 ) -> np.ndarray:
     mc_ref = reference["monte_carlo"]
-    # legacy MC_RIBILANCIAMENTO = "annuale" -> the port's English literal.
+    # The reference run's rebalancing setting is Italian ("annuale"); the port
+    # uses an English literal.
     assert model_config["mc_ribilanciamento"] == "annuale"
     traj = simulate_multivariate(
         mc_ref["equity_value"],
@@ -264,8 +261,8 @@ def test_estimate_parameters_matches_the_legacy(
     assert mc_params.mu_portfolio == pytest.approx(mc_ref["mu_equity"], rel=1e-6)
     assert mc_params.sigma_portfolio == pytest.approx(mc_ref["sigma_equity"], rel=1e-6)
 
-    # ``portfolio_monthly_returns`` is a plain numpy array in the legacy
-    # (``rets_comune.values @ pesi_ord``, not a pandas Series), so it is
+    # ``portfolio_monthly_returns`` is a plain numpy array in the legacy (the
+    # weighted sum of the common returns, not a pandas Series), so it is
     # serialised as a bare JSON list rather than the {"index", "values"}
     # shape ``reference_shapes.to_series`` expects.
     expected_returns = np.array(mc_ref["portfolio_monthly_returns"], dtype=float)

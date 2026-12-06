@@ -1,10 +1,10 @@
 """Equity sleeve + fixed-income blend, assuming zero equity-bond correlation.
 
-Two legacy functions share this arithmetic: ``_bl_perf_totale`` (return, vol
-and Sharpe of the whole portfolio, printed for both MV and BL) and
-``_rd_effetto_bond`` (how much the bonds reduce the equity-only volatility,
-in the risk-decomposition section). Both aggregate each bond's YTM/vol
-value-weighted, then combine equity and fixed-income variances as
+Two computations share this arithmetic: the return, vol and Sharpe of the
+whole portfolio (for both MV and BL) and how much the bonds reduce the
+equity-only volatility (in the risk-decomposition section). Both aggregate
+each bond's YTM/vol value-weighted, then combine equity and fixed-income
+variances as
 independent (declared assumption, not fitted): ``vol_tot = sqrt((share_eq *
 vol_eq)^2 + (share_fi * vol_fi)^2)``.
 """
@@ -77,7 +77,7 @@ def blend_with_fixed_income(
     risk_free_rate: float,
 ) -> BlendResult:
     """Whole-portfolio return/vol/Sharpe blending the equity sleeve with the
-    fixed-income positions (legacy ``_bl_perf_totale``)."""
+    fixed-income positions."""
     fi_value, fi_return, fi_vol = aggregate_fixed_income(fixed_income)
     fi_share = fi_value / total_value if total_value > 0 else 0.0
     cash_share = max(0.0, 1.0 - equity_share - fi_share)
@@ -101,8 +101,7 @@ def bond_effect(
     fixed_income: Sequence[FixedIncomePosition],
     total_value: float,
 ) -> BondEffect:
-    """How much the bonds dilute the equity-only volatility (legacy
-    ``_rd_effetto_bond``)."""
+    """How much the bonds dilute the equity-only volatility."""
     fi_value, _, fi_vol = aggregate_fixed_income(fixed_income)
     fi_share = fi_value / total_value if total_value > 0 else 0.0
     total_vol = _blended_vol(equity_share, equity_vol, fi_share, fi_vol)

@@ -1,5 +1,4 @@
-"""Regression and unit tests for the constrained mean-variance optimiser
-(legacy ``_ottimizza_con_fallback`` / ``_bl_ottimizza_mv``)."""
+"""Regression and unit tests for the constrained mean-variance optimiser."""
 
 from __future__ import annotations
 

@@ -1,14 +1,10 @@
-"""Constrained mean-variance optimisation with a minimum-volatility fallback
-(legacy ``_ottimizza_con_fallback`` and ``_bl_ottimizza_mv``).
+"""Constrained mean-variance optimisation with a minimum-volatility fallback.
 
-The legacy ``_ottimizza_con_fallback`` tries a constrained max-Sharpe
-optimisation and, if the solver raises for any reason (e.g. no asset beats
-the risk-free rate, making max-Sharpe infeasible), falls back to a fresh
-constrained minimum-volatility optimisation. ``_bl_ottimizza_mv`` is the
-mean-variance call site: it builds ``mu``/``S`` with the shared estimators
-and calls the fallback helper with the portfolio's per-instrument bounds.
-Both are ported here as a single function since the port has only one call
-site for this exact combination.
+A constrained max-Sharpe optimisation is tried first and, if the solver raises
+for any reason (e.g. no asset beats the risk-free rate, making max-Sharpe
+infeasible), it falls back to a fresh constrained minimum-volatility
+optimisation. ``optimise`` builds ``mu``/``S`` with the shared estimators and
+applies the portfolio's per-instrument bounds.
 """
 
 from __future__ import annotations
@@ -47,7 +43,7 @@ class MeanVarianceResult:
     diagnostics: Diagnostics
     corners: tuple[str, ...] = ()
     """Weights the optimiser left on a bound: the constraint decides them, not
-    the data (legacy ``_mv_avviso_angoli``)."""
+    the data."""
 
 
 @dataclass(frozen=True)
@@ -66,8 +62,7 @@ def bound_corners(
     tickers: Sequence[str],
     tolerance: float = 0.005,
 ) -> list[str]:
-    """Which optimal weights sit on a (non-pinned) bound (legacy
-    ``_mv_avviso_angoli``)."""
+    """Which optimal weights sit on a (non-pinned) bound."""
     out: list[str] = []
     for t in tickers:
         lo, hi = bounds[t]
@@ -95,8 +90,7 @@ def optimise(
     mu_discount: float,
     cash_like_yields: Mapping[str, float] | None = None,
 ) -> MeanVarianceResult:
-    """Constrained max-Sharpe optimisation with a minimum-volatility fallback
-    (legacy ``_bl_ottimizza_mv`` calling ``_ottimizza_con_fallback``).
+    """Constrained max-Sharpe optimisation with a minimum-volatility fallback.
 
     ``risk_free_rate`` is used both for the max-Sharpe optimisation and for
     the performance report, exactly as every call site of the legacy script
@@ -175,7 +169,7 @@ def optimise_net_of_tax(
     mu_discount: float,
     cash_like_yields: Mapping[str, float] | None = None,
 ) -> NetOfTaxResult:
-    """Mean-variance with the tax cost of selling (legacy ``_mv_netto_tasse``).
+    """Mean-variance with the tax cost of selling.
 
     Quadratic utility ``mu.w - risk_aversion/2 w'Sw`` minus
     ``sum(tax_cost_i * max(0, w0_i - w_i))``: selling below the current weight

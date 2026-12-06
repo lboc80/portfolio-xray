@@ -1,20 +1,13 @@
-"""Monte Carlo simulation of the total portfolio value (legacy
-``_mc_stima_parametri``, ``_mc_simula_gbm``, ``_mc_storia_mercato``,
-``_mc_simula_bootstrap``, ``_mc_passi_ribilanciamento``,
-``_mc_simula_multivariata``, ``_mc_riassumi``).
+"""Monte Carlo simulation of the total portfolio value.
 
-The legacy fetches its own prices inside ``_mc_stima_parametri`` (via
-``prepara_prezzi_estesi``) and its own candidate series inside
-``_mc_storia_mercato`` (via ``scarica_serie_singola`` + ``serie_in_eur``).
-Both are pure here: the caller passes an already-fetched, already-spliced
-monthly price panel and already-fetched, already-EUR-converted candidate
-series, and downloads nothing.
+Everything here is pure: the caller passes an already-fetched,
+already-spliced monthly price panel and already-fetched, already-EUR-converted
+candidate series, and nothing is downloaded.
 
-Every simulation takes its RNG ``seed`` as an explicit parameter. The legacy
-hard-codes ``MC_SEED`` for the GBM simulation, ``MC_SEED + 1`` for the
-bootstrap and ``MC_SEED + 2`` for the multivariate simulation; the caller is
-responsible for passing those same offsets so the three simulations stay
-independent, exactly as in the legacy script.
+Every simulation takes its RNG ``seed`` as an explicit parameter. The caller
+passes ``MC_SEED`` for the GBM simulation, ``MC_SEED + 1`` for the bootstrap
+and ``MC_SEED + 2`` for the multivariate simulation, so the three simulations
+stay independent.
 """
 
 from __future__ import annotations
@@ -47,7 +40,7 @@ __all__ = [
 @dataclass(frozen=True)
 class MonteCarloParameters:
     """Per-asset and portfolio-level parameters estimated on the full
-    (extended) monthly price history (legacy ``_mc_stima_parametri``)."""
+    (extended) monthly price history."""
 
     portfolio_returns: np.ndarray
     mu_portfolio: float
@@ -63,8 +56,7 @@ class MonteCarloParameters:
 @dataclass(frozen=True)
 class MonteCarloSummary:
     """Summary statistics of the final-value distribution of a trajectory
-    matrix (legacy ``_mc_riassumi`` plus the probabilities ``main`` computes
-    alongside it)."""
+    matrix, plus the loss probabilities."""
 
     percentiles: dict[int, float]
     cagr: float
@@ -77,7 +69,7 @@ _PERCENTILES = (5, 10, 25, 50, 75, 90, 95)
 
 
 def complete_months(prices: pd.DataFrame | pd.Series, as_of: date) -> Any:
-    """Drop the month still open at ``as_of`` (legacy ``_mesi_completi``): a
+    """Drop the month still open at ``as_of``: a
     partial month must not count as a full monthly return.
 
     A month is closed once ``as_of`` is past its last Milan trading day (the
@@ -105,15 +97,13 @@ def estimate_parameters(
     mu_discount: float,
     as_of: date | None = None,
 ) -> MonteCarloParameters:
-    """Per-asset mu/sigma and portfolio-level Monte Carlo parameters (legacy
-    ``_mc_stima_parametri``), given an already-fetched, already-spliced
-    monthly price panel.
+    """Per-asset mu/sigma and portfolio-level Monte Carlo parameters, given an
+    already-fetched, already-spliced monthly price panel.
 
     ``monthly_panel`` must have one column per ticker of ``weights``, in the
-    same order (``list(monthly_panel.columns) == list(weights)``); this is a
-    defensive check the legacy does not need because it builds the panel
-    itself in that order. With ``as_of`` the month still open is dropped first
-    (v4.10); fewer than two complete months raise ``ValueError``.
+    same order (``list(monthly_panel.columns) == list(weights)``). With
+    ``as_of`` the month still open is dropped first; fewer than two complete
+    months raise ``ValueError``.
     """
     tickers = list(weights)
     if list(monthly_panel.columns) != tickers:
@@ -156,19 +146,19 @@ def estimate_parameters(
         mu_asset[t] = float(mu_use)
         sig_asset[t] = sig_a
 
-    rets_comune = monthly_panel.pct_change(fill_method=None).dropna()
-    corr_np = rets_comune.corr().fillna(0.0).to_numpy(copy=True)
+    common_returns = monthly_panel.pct_change(fill_method=None).dropna()
+    corr_np = common_returns.corr().fillna(0.0).to_numpy(copy=True)
     np.fill_diagonal(corr_np, 1.0)
-    corr = pd.DataFrame(corr_np, index=rets_comune.columns, columns=rets_comune.columns)
+    corr = pd.DataFrame(corr_np, index=common_returns.columns, columns=common_returns.columns)
 
     mu_p = float(np.sum([raw_weights[i] * mu_asset[tickers[i]] for i in range(len(tickers))]))
-    sig_vec = np.array([sig_asset[t] for t in rets_comune.columns])
-    pesi_ord = np.array([raw_weights[tickers.index(c)] for c in rets_comune.columns])
+    sig_vec = np.array([sig_asset[t] for t in common_returns.columns])
+    ordered_weights = np.array([raw_weights[tickers.index(c)] for c in common_returns.columns])
     cov = np.outer(sig_vec, sig_vec) * corr.to_numpy()
-    sig_p = float(np.sqrt(float(pesi_ord @ cov @ pesi_ord)))
-    port_rets = rets_comune.to_numpy() @ pesi_ord
+    sig_p = float(np.sqrt(float(ordered_weights @ cov @ ordered_weights)))
+    port_rets = common_returns.to_numpy() @ ordered_weights
 
-    asset_order = list(rets_comune.columns)
+    asset_order = list(common_returns.columns)
     mu_annual = np.array([mu_asset[t] for t in asset_order])
     per_asset = {t: (mu_asset[t], sig_asset[t]) for t in tickers}
 
@@ -179,7 +169,7 @@ def estimate_parameters(
         asset_order=asset_order,
         mu_annual=mu_annual,
         cov_annual=cov,
-        weights=pesi_ord,
+        weights=ordered_weights,
         per_asset=per_asset,
         diagnostics=diagnostics,
     )
@@ -200,7 +190,7 @@ def simulate_gbm(
     seed: int,
 ) -> np.ndarray:
     """Geometric Brownian motion for the equity sleeve, arithmetic normal
-    steps for the fixed-income sleeve (legacy ``_mc_simula_gbm``). The annual
+    steps for the fixed-income sleeve. The annual
     return is compounded: the log drift is ``log(1 + mu) - sigma^2 / 2`` so the
     median-consistent GBM reproduces ``mu`` (v4.10)."""
     rng = np.random.default_rng(seed)
@@ -230,10 +220,10 @@ def market_history(
     as_of: date | None = None,
 ) -> np.ndarray | None:
     """Monthly return history of the *longest* candidate with at least
-    ``min_months`` observations (legacy ``_mc_storia_mercato``, minus the
-    fetching: each candidate is an already-fetched, already-EUR-converted
-    monthly price series, or ``None``). v4.10 picks the longest series rather
-    than the first one that qualifies, so a crisis is not left out. With
+    ``min_months`` observations (each candidate is an already-fetched,
+    already-EUR-converted monthly price series, or ``None``). The longest
+    series is picked rather than the first one that qualifies, so a crisis is
+    not left out. With
     ``as_of`` the open month is dropped from every candidate first."""
     best: np.ndarray | None = None
     for s in candidates:
@@ -267,7 +257,7 @@ def simulate_bootstrap(
     steps_per_year: int,
     seed: int,
 ) -> np.ndarray:
-    """Vectorised block bootstrap (legacy ``_mc_simula_bootstrap``): contiguous
+    """Vectorised block bootstrap: contiguous
     blocks of ``block`` months, drawn from ``market_returns`` rescaled onto
     ``(mu_target, sigma_target)`` when it has at least 120 observations,
     otherwise from ``portfolio_returns`` as they are."""
@@ -312,7 +302,7 @@ def rebalance_steps(
     mode: Literal["annual", "semiannual"] | None, horizon_years: int, steps_per_year: int
 ) -> set[int]:
     """Monthly step indices at which the equity sleeve is rebalanced to its
-    target weights (legacy ``_mc_passi_ribilanciamento``). Index ``t - 1``:
+    target weights. Index ``t - 1``:
     right after month 12, 24, ... (v4.10; v4.6 rebalanced one step later)."""
     if mode == "annual":
         every = steps_per_year
@@ -340,7 +330,7 @@ def simulate_multivariate(
 ) -> np.ndarray:
     """Multivariate Monte Carlo: correlated per-asset monthly returns are
     applied to the equity positions, which are optionally rebalanced to their
-    initial target weights (legacy ``_mc_simula_multivariata``).
+    initial target weights.
 
     Preserves the legacy's exact per-step RNG call order (``standard_normal``
     for the asset returns, then ``normal`` for the fixed-income sleeve, every
@@ -349,7 +339,7 @@ def simulate_multivariate(
     """
     rng = np.random.default_rng(seed)
     n_asset = len(params.asset_order)
-    pesi0 = params.weights / params.weights.sum()
+    initial_weights = params.weights / params.weights.sum()
 
     mu_m = (1 + params.mu_annual) ** (1 / 12) - 1
     cov_m = params.cov_annual / 12.0
@@ -362,9 +352,9 @@ def simulate_multivariate(
     n = horizon_years * steps_per_year
     n_sim = n_simulations
     fi_step = (1 + fi_return) ** (1 / steps_per_year) - 1
-    steps_rib = rebalance_steps(rebalancing, horizon_years, steps_per_year)
+    rebalance_at = rebalance_steps(rebalancing, horizon_years, steps_per_year)
 
-    eq_pos = np.outer(np.full(n_sim, float(equity_value)), pesi0)
+    eq_pos = np.outer(np.full(n_sim, float(equity_value)), initial_weights)
     fi = np.full(n_sim, float(fixed_income_value))
     traj = np.zeros((n_sim, n))
 
@@ -373,12 +363,12 @@ def simulate_multivariate(
         r_asset = mu_m + z @ chol.T
         eq_pos = eq_pos * (1 + r_asset)
         if contribution:
-            eq_pos = eq_pos + contribution * pesi0
+            eq_pos = eq_pos + contribution * initial_weights
         fi_r = fi_step + rng.normal(0, fi_vol / np.sqrt(steps_per_year), n_sim)
         fi = fi * (1 + fi_r)
-        if t in steps_rib:
+        if t in rebalance_at:
             eq_tot = eq_pos.sum(axis=1, keepdims=True)
-            eq_pos = eq_tot * pesi0
+            eq_pos = eq_tot * initial_weights
         traj[:, t] = eq_pos.sum(axis=1) + fi
     return traj
 
@@ -390,8 +380,8 @@ def summarise(
     *,
     horizon_years: int,
 ) -> MonteCarloSummary:
-    """Summary statistics of the final-value distribution (legacy
-    ``_mc_riassumi``, plus the probabilities ``main`` computes alongside it).
+    """Summary statistics of the final-value distribution, plus the loss
+    probabilities.
 
     ``cagr`` divides by ``initial_value`` (the legacy's ``V0``), which in the
     legacy call site is the *total* portfolio value including cash, while the

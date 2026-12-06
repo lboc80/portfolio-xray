@@ -1,5 +1,5 @@
 """The holdings of one fund: manual file, disk cache, then the configured
-sources in order (legacy ``_holdings_per_etf``).
+sources in order.
 
 1. A manual file in the holdings folder always wins.
 2. For each configured source, a cache entry younger than ``cache_days`` is

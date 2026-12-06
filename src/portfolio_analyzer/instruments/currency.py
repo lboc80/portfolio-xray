@@ -1,9 +1,8 @@
 """Quote currency of a price ticker.
 
-The legacy ``valuta_ticker`` derived the currency from the Yahoo exchange
-suffix and let ``VALUTA_PROXY`` override single tickers. The port keeps the
-suffix table in :mod:`portfolio_analyzer.instruments.exchanges` and takes the
-overrides from ``sources.ticker_currency_overrides`` in the configuration.
+The currency is derived from the Yahoo exchange suffix (table in
+:mod:`portfolio_analyzer.instruments.exchanges`); single tickers can be
+overridden with ``sources.ticker_currency_overrides`` in the configuration.
 """
 
 from __future__ import annotations

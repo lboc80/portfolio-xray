@@ -1,5 +1,4 @@
-"""Settlement date on the TARGET calendar (legacy ``_pasqua``, ``_festivi``
-and ``data_regolamento_bond``).
+"""Settlement date on the TARGET calendar.
 
 MOT bond prices in the broker CSV settle T+2, so yield, accrued interest and
 duration are computed at the settlement date, not at the CSV date.

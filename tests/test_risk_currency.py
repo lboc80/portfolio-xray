@@ -12,14 +12,13 @@ import pytest
 
 from portfolio_analyzer.risk.currency import exposure, exposure_metrics
 
-#: The legacy currency-map key "ALTRO" ("other") is renamed to "OTHER" here,
-#: on both sides of the comparison, per the mission's explicit instruction
-#: (no general-purpose renaming utility is introduced for a single label).
-_ALTRO_TO_OTHER = {"ALTRO": "OTHER"}
+#: The reference run's catch-all currency key (Italian for "other") is renamed
+#: to "OTHER" here, on both sides of the comparison.
+_OTHER_KEY = {"ALTRO": "OTHER"}
 
 
-def _rename_altro(mapping: dict[str, float]) -> dict[str, float]:
-    return {_ALTRO_TO_OTHER.get(k, k): v for k, v in mapping.items()}
+def _rename_other(mapping: dict[str, float]) -> dict[str, float]:
+    return {_OTHER_KEY.get(k, k): v for k, v in mapping.items()}
 
 
 @pytest.fixture
@@ -36,7 +35,7 @@ def bond_values(reference: dict[str, Any]) -> dict[str, float]:
 @pytest.fixture
 def currency_map(reference: dict[str, Any]) -> dict[str, dict[str, float]]:
     raw = reference["legacy_config"]["CURRENCY_MAP"]
-    return {ticker: _rename_altro(shares) for ticker, shares in raw.items()}
+    return {ticker: _rename_other(shares) for ticker, shares in raw.items()}
 
 
 def test_exposure_matches_the_legacy_aggregation(
@@ -47,14 +46,14 @@ def test_exposure_matches_the_legacy_aggregation(
 ) -> None:
     exposure_by_currency, missing = exposure(equity_values, bond_values, currency_map)
 
-    expected = _rename_altro(reference["currency"]["exposure"])
+    expected = _rename_other(reference["currency"]["exposure"])
     assert exposure_by_currency.keys() == expected.keys()
     for currency, value in expected.items():
         assert exposure_by_currency[currency] == pytest.approx(value, rel=1e-6)
     assert missing == []
 
 
-def test_exposure_metrics_match_the_legacy_metriche(
+def test_exposure_metrics_match_the_reference(
     reference: dict[str, Any],
     equity_values: dict[str, float],
     bond_values: dict[str, float],

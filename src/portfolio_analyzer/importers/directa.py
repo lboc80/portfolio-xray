@@ -33,7 +33,7 @@ DATE_FORMATS = ("%Y/%m/%d %H:%M:%S", "%Y/%m/%d", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y"
 
 
 def parse_it_number(text: str) -> float:
-    """``'1.234,56'`` → ``1234.56``; empty → ``0.0`` (legacy ``_num_it``)."""
+    """``'1.234,56'`` → ``1234.56``; empty → ``0.0``."""
     s = text.strip().replace(".", "").replace(",", ".")
     return float(s) if s else 0.0
 

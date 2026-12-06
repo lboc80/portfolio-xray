@@ -1,18 +1,14 @@
 """Black-Litterman prior, views and posterior optimisation.
 
-Ports four legacy functions (``_bl_costruisci_matrici``, ``_bl_pesi_prior``,
-``_bl_ottimizza`` and the logic half of ``_bl_stampa_diagnostica``): the
-canonical / Idzorek view matrices, the prior weights (portfolio weights or a
-CAPM 100%-benchmark prior), the posterior optimisation with the same
+The canonical / Idzorek view matrices, the prior weights (portfolio weights or
+a CAPM 100%-benchmark prior), the posterior optimisation with the same
 max-Sharpe / minimum-volatility fallback as ``models.mean_variance``, and the
 per-view "how much did the posterior actually move" diagnostics.
 
-The legacy keys a view by a dict with an Italian ``tipo`` key
-(``"assoluta"``/``"relativa"``); the port replaces it with a small typed
-:class:`ResolvedView`. Turning ``config.models.ViewConfig`` into
-``ResolvedView`` (validating the asset(s) against the instrument universe and
-dropping views whose asset is absent, as the legacy does while printing
-"View saltata (asset assente)") is the caller's responsibility, not this
+A view is a small typed :class:`ResolvedView` (absolute or relative). Turning
+``config.models.ViewConfig`` into ``ResolvedView`` (validating the asset(s)
+against the instrument universe and dropping, with a warning, the views whose
+asset is absent) is the caller's responsibility, not this
 module's: by the time a sequence of :class:`ResolvedView` reaches
 :func:`build_view_matrices` / :func:`optimise`, every view is assumed valid.
 """
@@ -73,8 +69,7 @@ class ResolvedView:
 
 @dataclass(frozen=True)
 class ViewDiagnostic:
-    """Prior -> posterior shift of one view (legacy ``_bl_stampa_diagnostica``
-    row, minus the printing)."""
+    """Prior -> posterior shift of one view."""
 
     view: ResolvedView
     prior: float
@@ -110,8 +105,7 @@ class BlackLittermanResult:
 def build_view_matrices(
     views: Sequence[ResolvedView], tickers: Sequence[str]
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[float]]:
-    """Build the ``(P, Q, Omega, confidences)`` view matrices (legacy
-    ``_bl_costruisci_matrici``).
+    """Build the ``(P, Q, Omega, confidences)`` view matrices.
 
     ``Omega`` is the canonical diagonal ``(1-c)/c`` per view; it is only used
     by the caller when ``omega_method == "canonical"`` (Idzorek's method
@@ -145,8 +139,7 @@ def prior_weights(
     current_values: Mapping[str, float],
     benchmark: str | None = None,
 ) -> tuple[pd.Series, str]:
-    """Prior weights per ``model.black_litterman.prior`` (legacy
-    ``_bl_pesi_prior``).
+    """Prior weights per ``model.black_litterman.prior``.
 
     If ``benchmark`` is given and present in ``tickers``, the prior is 100% on
     the benchmark (CAPM equilibrium); otherwise it is the current market-value
@@ -170,11 +163,9 @@ def _optimise_with_fallback(
     risk_free_rate: float,
     diagnostics: Diagnostics,
 ) -> tuple[dict[str, float], tuple[float, float, float], str]:
-    """Max-Sharpe with a minimum-volatility fallback (legacy
-    ``_ottimizza_con_fallback``, specialised to the Black-Litterman call site
-    -- see ``models.mean_variance.optimise`` for the mean-variance one; both
-    are small copies of the same ~15-line pattern, matching the legacy having
-    one shared helper used by two near-identical call sites)."""
+    """Max-Sharpe with a minimum-volatility fallback, specialised to the
+    Black-Litterman call site -- see ``models.mean_variance.optimise`` for the
+    mean-variance one; both are small copies of the same ~15-line pattern."""
     try:
         ef = EfficientFrontier(mu, cov, weight_bounds=weight_bounds)
         ef.max_sharpe(risk_free_rate=risk_free_rate)
@@ -209,8 +200,7 @@ def optimise(
     benchmark: str | None,
     omega_method: Literal["canonical", "idzorek"],
 ) -> BlackLittermanResult:
-    """Black-Litterman posterior and constrained optimisation (legacy
-    ``_bl_ottimizza``).
+    """Black-Litterman posterior and constrained optimisation.
 
     With no views, the posterior mathematically equals the prior, so this
     skips instantiating ``pypfopt.BlackLittermanModel`` entirely (with the

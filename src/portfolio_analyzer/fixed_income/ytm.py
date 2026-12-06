@@ -1,8 +1,8 @@
 """Yield to maturity by bisection on the dirty price.
 
-Ports the legacy ``_ytm_da_flussi`` (generic bisection on a cash-flow list)
-and ``calcola_rendimento_annuo`` (dirty price = clean market value + accrued,
-rounded to 6 decimals -- the rounding is relied upon downstream).
+Generic bisection on a cash-flow list, applied to the dirty price (clean
+market value + accrued interest), rounded to 6 decimals -- the rounding is
+relied upon downstream.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ _DAYS_PER_YEAR = 365.25
 
 def solve_ytm(price: float, flows: list[tuple[date, float]], as_of: date) -> float:
     """Annualised compound yield solving ``price == sum(npv(flows))`` by
-    bisection on ``[-0.5, 1.0]`` (legacy ``_ytm_da_flussi``)."""
+    bisection on ``[-0.5, 1.0]``."""
 
     def npv(r: float) -> float:
         s = -price
@@ -41,11 +41,11 @@ def solve_ytm(price: float, flows: list[tuple[date, float]], as_of: date) -> flo
 
 
 def yield_to_maturity(bond: BondConfig, market_value: float, as_of: date) -> float:
-    """Annual compound YTM on the dirty (tel quel) price: the clean market
-    value plus accrued interest (legacy ``calcola_rendimento_annuo``).
+    """Annual compound YTM on the dirty price: the clean market value plus
+    accrued interest.
 
-    ``market_value`` is the broker's current market value of the position
-    (the legacy's ``valore_attuale``), a clean price -- not ``bond.nominal``.
+    ``market_value`` is the broker's current market value of the position, a
+    clean price -- not ``bond.nominal``.
     """
     if (bond.maturity - as_of).days <= 0:
         return 0.0

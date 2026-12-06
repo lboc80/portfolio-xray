@@ -1,8 +1,6 @@
 """From per-fund holdings to the portfolio look-through: one row per
 (fund, holding), then aggregates by company, country and sector, the coverage
-of the data and the concentration metrics (legacy ``costruisci_lookthrough``,
-``aggrega_per_azienda``, ``_salva_holdings_csv`` and the metrics of
-``run_concentration``).
+of the data and the concentration metrics.
 
 Everything here is pure: the holdings are fetched elsewhere
 (:mod:`portfolio_analyzer.lookthrough.fetch`) and passed in. Shares of a fund

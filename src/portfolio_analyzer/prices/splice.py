@@ -1,5 +1,4 @@
-"""Proxy extension of short price histories (legacy ``_serie_estesa_con_proxy``
-and ``prepara_prezzi_estesi``).
+"""Proxy extension of short price histories.
 
 A young fund has too little history for a covariance estimate or a historical
 replay. Its series is extended backwards with the returns of a long-history
@@ -39,9 +38,9 @@ ToEur = Callable[[pd.Series, str, Interval], pd.Series]
 """``to_eur(series, ticker, interval)`` → the series converted to EUR."""
 
 DIRECT = "direct"
-"""Source label: direct history only (legacy ``diretto``)."""
+"""Source label: direct history only."""
 NOT_AVAILABLE = "n/a"
-"""Source label: nothing available, neither direct nor proxy (legacy ``n.d.``)."""
+"""Source label: nothing available, neither direct nor proxy."""
 
 DAYS_PER_MONTH = 30.44
 

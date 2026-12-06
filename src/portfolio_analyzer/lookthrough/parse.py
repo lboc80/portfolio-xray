@@ -1,6 +1,4 @@
-"""Reading and normalising issuer holdings files (legacy ``_COL_*``,
-``_trova_colonna``, ``_num_flessibile``, ``_leggi_file_holdings``,
-``_parse_tabella_holdings``).
+"""Reading and normalising issuer holdings files.
 
 The multilingual column synonyms stay in code: they describe issuer files,
 not the user's portfolio.

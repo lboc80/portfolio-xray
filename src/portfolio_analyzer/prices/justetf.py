@@ -1,5 +1,4 @@
-"""justETF price source (legacy ``_sessione_justetf``, ``_justetf_giornaliera``,
-``_serie_justetf``).
+"""justETF price source.
 
 The performance-chart endpoint of the ETF page returns the relative change
 since the first observation with dividends reinvested (total return). The

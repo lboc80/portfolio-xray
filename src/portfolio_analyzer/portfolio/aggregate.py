@@ -107,7 +107,7 @@ def derive_bounds(
     """Optimiser bounds per ISIN according to ``model.bounds_mode``.
 
     ``fixed`` uses the configured bounds; the other modes derive them from the
-    current weights (legacy ``calcola_vincoli``). With
+    current weights. With
     ``model.money_market_fixed_weight`` a ``cash_like`` instrument is held at
     its current weight in every mode (v4.10).
     """
@@ -154,7 +154,7 @@ def mark_to_market(
     The broker price is the reference: a missing or non-positive market price,
     or one further than :data:`MARKET_PRICE_TOLERANCE` from it (another
     listing, another scale), falls back to the broker price. Values are
-    rounded to cents (legacy ``_bl_valori_attuali``).
+    rounded to cents.
     """
     diagnostics = Diagnostics() if diagnostics is None else diagnostics
     price_sources = price_sources or {}

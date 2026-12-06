@@ -1,12 +1,10 @@
 """Yahoo Finance price source (``yfinance``) with retry and alternative
 listings.
 
-Ports the legacy ``_errore_yf`` / ``_scarica_serie_singola_raw`` (download
-with a growing pause between attempts, immediate stop when Yahoo says the
-symbol has no data) and the Yahoo branch of ``scarica_serie_singola``
-(alternative listings tried when the primary symbol is empty, and the
-alternative remembered for later calls). ``yfinance.download`` is looked up
-on the module at call time so the test fakes can patch it.
+Download with a growing pause between attempts, immediate stop when Yahoo says
+the symbol has no data, alternative listings tried when the primary symbol is
+empty, and the alternative remembered for later calls. ``yfinance.download``
+is looked up on the module at call time so the test fakes can patch it.
 
 Spike cleaning and caching are not done here: the panel layer applies them.
 """
@@ -39,8 +37,8 @@ _SILENT_RE = re.compile(r"delisted|no data found|no price data", re.I)
 
 
 def yfinance_error(ticker: str) -> str:
-    """The error text yfinance records for ``ticker`` without raising it
-    (legacy ``_errore_yf``), cut to 80 characters; ``""`` if none."""
+    """The error text yfinance records for ``ticker`` without raising it, cut to
+    80 characters; ``""`` if none."""
     try:
         return str(yf_shared._ERRORS.get(ticker, ""))[:80]
     except Exception:
@@ -48,9 +46,9 @@ def yfinance_error(ticker: str) -> str:
 
 
 def extract_close(raw: pd.DataFrame) -> pd.Series:
-    """Close series from a ``yfinance.download`` frame (legacy tail of
-    ``_scarica_serie_singola_raw``): ``Adj Close`` when present in the first
-    column level, else ``Close``; first column if still a frame; NaN dropped."""
+    """Close series from a ``yfinance.download`` frame: ``Adj Close`` when
+    present in the first column level, else ``Close``; first column if still a
+    frame; NaN dropped."""
     if isinstance(raw.columns, pd.MultiIndex):
         lvl0 = raw.columns.get_level_values(0)
         field = "Adj Close" if "Adj Close" in lvl0 else "Close"
@@ -71,13 +69,12 @@ class YahooProvider:
     diagnostics:
         Where warnings are recorded (a new list when omitted).
     attempts:
-        Download attempts per symbol (legacy ``tentativi``).
+        Download attempts per symbol.
     sleep:
         Pause function used between attempts (injectable for tests).
     alternatives:
-        Configured alternative Yahoo symbols per ticker (legacy
-        ``TICKER_ALTERNATIVI``); the exchange rule table adds the same
-        symbol on the fallback exchange.
+        Configured alternative Yahoo symbols per ticker; the exchange rule
+        table adds the same symbol on the fallback exchange.
     """
 
     name = "yahoo"
@@ -95,16 +92,15 @@ class YahooProvider:
         self.alternatives: dict[str, list[str]] = {
             k: list(v) for k, v in (alternatives or {}).items()
         }
-        #: Requested ticker -> Yahoo symbol actually served (legacy
-        #: ``_SIMBOLO_USATO``); filled when an alternative listing is used.
+        #: Requested ticker -> Yahoo symbol actually served; filled when an
+        #: alternative listing is used.
         self.symbol_used: dict[str, str] = {}
 
     # ------------------------------------------------------------ raw download
     def download(
         self, symbol: str, period: Period, interval: Interval, warn: bool = True
     ) -> pd.Series | None:
-        """Download one close series with retries (legacy
-        ``_scarica_serie_singola_raw``).
+        """Download one close series with retries.
 
         Yahoo rate limiting makes ``yfinance.download`` return an empty frame
         instead of raising, so the call is repeated after a growing pause
@@ -151,8 +147,7 @@ class YahooProvider:
     def fetch(
         self, symbol: str, period: Period = "max", interval: Interval = "1d"
     ) -> PriceSeries | None:
-        """Series for ``symbol``, falling back to its alternative listings
-        (Yahoo branch of legacy ``scarica_serie_singola``).
+        """Series for ``symbol``, falling back to its alternative listings.
 
         The alternatives are tried only when the primary symbol itself has no
         data; a remembered alternative that later fails is not replaced.

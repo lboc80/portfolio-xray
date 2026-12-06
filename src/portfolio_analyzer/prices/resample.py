@@ -1,6 +1,6 @@
 """Period cut and bar resampling shared by every price source.
 
-Legacy ``_taglia_e_ricampiona``: the period is measured back from the last
+The period is measured back from the last
 observation of the series (not from today), daily → weekly bars are labelled
 by the Monday that opens the week (Yahoo convention), monthly bars by the
 first calendar day of the month.
@@ -49,8 +49,7 @@ def resample(series: pd.Series, interval: Interval) -> pd.Series:
 def cut_and_resample(
     series: pd.Series | None, period: Period, interval: Interval
 ) -> pd.Series | None:
-    """The legacy ``_taglia_e_ricampiona``: cut, then resample; ``None`` when
-    nothing is left."""
+    """Cut to ``period``, then resample; ``None`` when nothing is left."""
     if series is None or len(series) == 0:
         return None
     out = resample(cut_period(series.copy(), period), interval)

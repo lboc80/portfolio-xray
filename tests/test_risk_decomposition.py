@@ -1,7 +1,6 @@
 """Regression of the risk decomposition, drawdown and rolling-metrics units
-against the legacy reference (``_rd_decomponi``, ``_rd_diversificazione``,
-``_rd_drawdown_analysis``, ``_rd_rolling_metrics``, ``_max_drawdown``,
-``_cvar_historic``, ``_cvar_parametric``).
+against the reference numbers (risk contributions, diversification metrics,
+drawdown, rolling metrics and tail risk).
 """
 
 from __future__ import annotations
@@ -38,9 +37,9 @@ def test_decomposition_and_diversification_match_the_legacy(
     # keys are not ISINs, but it also covers an ISIN-keyed source.
     values: dict[str, float] = by_ticker(reference["portfolio"]["etf_values"])
 
-    # Legacy `_rd_covarianza`: `ricampiona_per_stima` (weekly resample) then
-    # `covarianza_lw`, on the *full*, un-cut price panel (`prezzi_modello`
-    # with `anni=None`), not the 10y-cut model panel used elsewhere.
+    # The reference covariance: weekly resample, then Ledoit-Wolf, on the
+    # *full*, un-cut price panel (no year limit), not the 10y-cut model panel
+    # used elsewhere.
     weekly, freq = estimation_panel(full_panel, weekly=True)
     cov = ledoit_wolf(weekly, freq)
 
@@ -53,9 +52,18 @@ def test_decomposition_and_diversification_match_the_legacy(
     got = df.sort_values("Ticker").reset_index(drop=True)
     expected = expected_df.sort_values("Ticker").reset_index(drop=True)
     assert list(got["Ticker"]) == list(expected["Ticker"])
-    for col in ("Peso_cap", "Vol_singola", "MCTR", "CCTR", "Pct_rischio", "Ratio"):
+    # The reference run's Italian column names, mapped to the English ones.
+    columns = {
+        "Weight": "Peso_cap",
+        "Standalone_vol": "Vol_singola",
+        "MCTR": "MCTR",
+        "CCTR": "CCTR",
+        "Risk_share": "Pct_rischio",
+        "Ratio": "Ratio",
+    }
+    for col, ref_col in columns.items():
         np.testing.assert_allclose(
-            got[col].to_numpy(dtype=float), expected[col].to_numpy(dtype=float), rtol=1e-9
+            got[col].to_numpy(dtype=float), expected[ref_col].to_numpy(dtype=float), rtol=1e-9
         )
 
     assert portfolio_vol == pytest.approx(reference["risk"]["portfolio_vol"], rel=1e-9)

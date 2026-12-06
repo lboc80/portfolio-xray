@@ -1,7 +1,5 @@
 """Efficient frontier: random cloud, true constrained frontier, and what-if
-scenarios (legacy ``_ef_parametri``, ``_ef_nuvola``, ``_ef_metriche``,
-``_max_rendimento_fattibile``, ``_ef_punti_ottimi`` and
-``_ef_applica_scenario``).
+scenarios.
 """
 
 from __future__ import annotations
@@ -64,8 +62,8 @@ def parameters(
     discount: float,
     cash_like_yields: Mapping[str, float] | None = None,
 ) -> tuple[pd.Series, pd.DataFrame]:
-    """``(mu, cov)`` with the same estimator as mean-variance (legacy
-    ``_ef_parametri``), so Sharpe ratios are directly comparable."""
+    """``(mu, cov)`` with the same estimator as mean-variance, so Sharpe ratios
+    are directly comparable."""
     mu = shrunk_expected_returns(
         prices,
         frequency,
@@ -89,7 +87,7 @@ def random_cloud(
     seed: int,
     risk_free_rate: float,
 ) -> np.ndarray:
-    """Vectorised Dirichlet random-portfolio cloud (legacy ``_ef_nuvola``).
+    """Vectorised Dirichlet random-portfolio cloud.
 
     Returns a ``(3, n_portfolios)`` array of ``(vol, ret, sharpe)`` rows.
     Note (ported unchanged): the cloud ignores the
@@ -109,7 +107,7 @@ def portfolio_metrics(
     cov: pd.DataFrame,
     risk_free_rate: float,
 ) -> tuple[float, float, float]:
-    """``(ret, vol, sharpe)`` of one weight vector (legacy ``_ef_metriche``)."""
+    """``(ret, vol, sharpe)`` of one weight vector."""
     w = np.asarray(weights, dtype=float)
     ret = float(mu.to_numpy() @ w)
     vol = float(np.sqrt(w @ cov.to_numpy() @ w))
@@ -119,7 +117,7 @@ def portfolio_metrics(
 def max_feasible_return(mu: Collection[float], bounds_list: list[tuple[float, float]]) -> float:
     """Maximum return under box bounds and weights summing to one: exact
     greedy allocation, everyone at their minimum, the remainder to the
-    highest-``mu`` assets first (legacy ``_max_rendimento_fattibile``)."""
+    highest-``mu`` assets first."""
     mu_arr = np.asarray(mu, dtype=float)
     lo = np.array([b[0] for b in bounds_list], dtype=float)
     hi = np.array([b[1] for b in bounds_list], dtype=float)
@@ -141,8 +139,7 @@ def optimal_points(
     risk_free_rate: float,
     n_frontier_points: int = 40,
 ) -> FrontierPoints:
-    """Constrained min-vol, max-Sharpe and the true efficient frontier
-    (legacy ``_ef_punti_ottimi``).
+    """Constrained min-vol, max-Sharpe and the true efficient frontier.
 
     The frontier runs from the min-vol point's return (below is not
     efficient) to the maximum feasible return under the bounds, skipping any
@@ -246,8 +243,7 @@ def generate_scenarios(
     core: Sequence[str],
     cash_like: Collection[str] = (),
 ) -> list[FrontierScenario]:
-    """What-if scenarios built on the current portfolio (legacy
-    ``genera_ef_scenari``), all keyed by ticker.
+    """What-if scenarios built on the current portfolio, all keyed by ticker.
 
     ``core`` is ordered: the first one held is the destination. Satellites are
     the held funds that are neither core nor money market, largest first.
@@ -296,8 +292,8 @@ def bound_violations(
     bounds: Mapping[str, tuple[float, float]],
     tolerance: float = 1e-6,
 ) -> list[str]:
-    """Weights outside their ``[min, max]`` bounds, as readable strings
-    (legacy ``_scarti_vincoli``). Empty when the allocation is admissible."""
+    """Weights outside their ``[min, max]`` bounds, as readable strings. Empty
+    when the allocation is admissible."""
     return [
         f"{t} {float(w):.1%} outside [{bounds[t][0]:.1%}, {bounds[t][1]:.1%}]"
         for t, w in zip(tickers, weights, strict=True)
@@ -308,8 +304,7 @@ def bound_violations(
 def apply_scenario(
     scenario: FrontierScenario, values: Mapping[str, float]
 ) -> tuple[dict[str, float] | None, str]:
-    """Apply one what-if reallocation to current instrument values (legacy
-    ``_ef_applica_scenario``).
+    """Apply one what-if reallocation to current instrument values.
 
     Returns ``(new_values, description)``, or ``(None, reason)`` when a
     destination is missing from ``values`` or an EUR amount is to be sold from

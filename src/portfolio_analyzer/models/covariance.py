@@ -1,7 +1,7 @@
-"""Covariance estimation shared by every analysis that needs it (legacy
-``covarianza_lw``): Ledoit-Wolf shrinkage, on the estimation-frequency panel
-(weekly by default — see ``prices.panel.estimation_panel``, which exists
-precisely because European and US closes are asynchronous on daily bars).
+"""Covariance estimation shared by every analysis that needs it: Ledoit-Wolf
+shrinkage, on the estimation-frequency panel (weekly by default — see
+``prices.panel.estimation_panel``, which exists precisely because European and
+US closes are asynchronous on daily bars).
 """
 
 from __future__ import annotations

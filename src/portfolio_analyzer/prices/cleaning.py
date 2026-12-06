@@ -2,12 +2,12 @@
 
 Two legacy heuristics, ported unchanged:
 
-* :func:`remove_transient_spikes` (legacy ``pulisci_prezzi_anomali``): a jump
+* :func:`remove_transient_spikes`: a jump
   beyond a threshold that reverts to the starting level within a few days is a
   data error (typical of young or thinly traded listings); the anomalous
   stretch is replaced by the last good price. Genuine moves, which do not
   revert, are left alone.
-* :func:`fix_level_shifts_against_proxy` (legacy ``_correggi_salti_con_proxy``):
+* :func:`fix_level_shifts_against_proxy`:
   a return that diverges from a long-history proxy *and* whose divergence is
   not reabsorbed within a centred window is a scale/currency error (typical of
   a new listing quoted in USD for a few weeks and then in EUR); the proxy

@@ -1,5 +1,5 @@
 """Regression of the Black-Litterman prior, views and posterior optimisation
-against the legacy ``_bl_ottimizza`` reference numbers."""
+against the reference numbers."""
 
 from __future__ import annotations
 
@@ -93,8 +93,8 @@ def test_black_litterman_matches_the_legacy_reference(reference: dict[str, Any])
     assert diag.omega == pytest.approx(ref_diag["omega"], rel=1e-6)
     assert diag.tau_var == pytest.approx(ref_diag["tau_var"], rel=1e-6)
 
-    # The legacy prints "View quasi INERTI" for this view (shift < 5%); the
-    # port records the same set of labels as a single aggregated diagnostic.
+    # The reference run flags this view as nearly inert (shift < 5%); the port
+    # records the same set of labels as a single aggregated diagnostic.
     inert_diag = next(d for d in result.diagnostics if d.code == "bl_view_shift_negligible")
     assert inert_diag.context["views"] == bl_ref["inert_views"]
 

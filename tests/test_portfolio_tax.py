@@ -1,4 +1,4 @@
-"""Capital-gains tax helpers (legacy ``plusvalenza_per_euro``, ``tasse_vendita``)."""
+"""Capital-gains tax helpers."""
 
 from __future__ import annotations
 

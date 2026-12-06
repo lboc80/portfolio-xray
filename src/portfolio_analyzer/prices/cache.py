@@ -1,9 +1,9 @@
 """Price-series cache: in-memory memo plus an optional on-disk layer.
 
-The in-memory layer has the semantics of the legacy ``_CACHE_SERIE`` module
-global: one entry per ``(symbol, period, interval)``, failures (``None``)
-memoised too, and every hit returns a copy so callers cannot alter the cached
-data. The disk layer is new: successful series are written as ``date,value``
+The in-memory layer is a memo with one entry per
+``(symbol, period, interval)``, failures (``None``) memoised too, and every hit
+returns a copy so callers cannot alter the cached data. The disk layer:
+successful series are written as ``date,value``
 CSV files with a JSON sidecar carrying the provenance and the storage time,
 and entries older than the TTL are ignored. The clock is injected so tests
 can age entries without waiting.

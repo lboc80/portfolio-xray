@@ -69,7 +69,7 @@ def max_drawdown(prices: pd.Series) -> DrawdownResult:
         recovery_obs = int(recovered_at[0])
         recovered = True
         if isinstance(s.index, pd.DatetimeIndex):
-            # Calendar days between trough and recovery (v4.10 ``recupero_giorni``).
+            # Calendar days between trough and recovery.
             recovery_days = (s.index[i_trough + recovery_obs] - s.index[i_trough]).days
     else:
         recovery_obs = None
@@ -88,8 +88,7 @@ def analyse_panel(
     prices: pd.DataFrame, weights: Mapping[str, float]
 ) -> tuple[pd.DataFrame, PortfolioDrawdown, pd.Series]:
     """Max DD, current DD and recovery factor for each asset and for the
-    capital-weighted, buy-and-hold portfolio (legacy
-    ``_rd_drawdown_analysis``).
+    capital-weighted, buy-and-hold portfolio.
 
     Returns ``(per_asset, portfolio, portfolio_value)``. ``weights`` is
     normalised to sum to one, in ``prices.columns`` order.

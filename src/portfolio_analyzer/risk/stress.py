@@ -1,18 +1,9 @@
-"""Historical replay and parametric stress scenarios (legacy
-``_st_variazione_periodo``, ``_serie_copre_inizio``, ``_st_replay_storico``,
-``_st_stampa_fonti``, ``_st_stima_beta``, ``_st_perdita_bond``,
-``_st_esegui_storici``, ``_st_esegui_parametrici``).
+"""Historical replay and parametric stress scenarios.
 
-Architectural note: the legacy versions of ``_st_replay_storico`` and
-``_st_stima_beta`` call ``scarica_serie_singola``/``serie_in_eur`` themselves
-to fetch the price series they need. This module never does that (computation
-is pure, it never downloads). The
-functions here take already-fetched series as plain arguments; the caller
-(e.g. using ``prices.panel.SeriesFetcher``) is responsible for building
-``candidates``/``proxy_series``/``fallback_series``/``market_series``. This
-is a refactor of the call boundary only: every number computed here from a
-given set of input series is identical to what the legacy computes from the
-same series.
+Architectural note: this module never downloads anything (computation is
+pure). The functions here take already-fetched series as plain arguments; the
+caller (e.g. using ``prices.panel.SeriesFetcher``) is responsible for building
+``candidates``/``proxy_series``/``fallback_series``/``market_series``.
 
 ``price_change_for_shock`` duplicates
 ``portfolio_analyzer.fixed_income.duration.price_change_for_shock`` (a
@@ -53,10 +44,9 @@ _MIN_WEEKS = 52
 
 
 def period_change(series: pd.Series, start: date, end: date) -> float | None:
-    """Percentage change of a price series between ``start`` and ``end``
-    (legacy ``_st_variazione_periodo``); ``None`` when the series has no
-    observation on either side, or its first observation in range is not
-    strictly positive."""
+    """Percentage change of a price series between ``start`` and ``end``;
+    ``None`` when the series has no observation on either side, or its first
+    observation in range is not strictly positive."""
     s = series.dropna()
     if len(s) == 0:
         return None
@@ -75,7 +65,7 @@ def period_change(series: pd.Series, start: date, end: date) -> float | None:
 
 def covers_start(series: pd.Series | None, start: date) -> bool:
     """``True`` if ``series`` has an observation within 10 days before
-    ``start`` (legacy ``_serie_copre_inizio``)."""
+    ``start``."""
     if series is None or len(series) == 0:
         return False
     first = pd.to_datetime(series.index).min()
@@ -90,14 +80,13 @@ def historical_replay(
 ) -> dict[str, dict[str, tuple[float | None, str]]]:
     """For each scenario and each ticker, the real change chosen from the
     first candidate source that both covers the window's start and yields a
-    computable change (legacy ``_st_replay_storico``'s selection logic; the
-    caller has already fetched ``candidates[ticker]`` = ``[("direct",
+    computable change (the caller has already fetched
+    ``candidates[ticker]`` = ``[("direct",
     series_or_None), ("proxy:<name>", series_or_None), ...]`` in priority
     order).
 
-    Cash-like tickers get ``(0.0, "cash")`` (English for the legacy
-    ``"monetario"``). A ticker with no usable source gets
-    ``(None, "n/a")`` (English for the legacy ``"n.d."``).
+    Cash-like tickers get ``(0.0, "cash")``. A ticker with no usable source
+    gets ``(None, "n/a")``.
     """
     results: dict[str, dict[str, tuple[float | None, str]]] = {}
     for scenario in scenarios:
@@ -125,8 +114,7 @@ def uncovered_weights(
     values: Mapping[str, float],
 ) -> dict[str, tuple[list[str], float]]:
     """Per scenario, the tickers whose source is ``"n/a"`` and their combined
-    share of ``sum(values.values())`` (legacy ``_st_stampa_fonti``'s data
-    half). Scenarios with no uncovered ticker are omitted."""
+    share of ``sum(values.values())``. Scenarios with no uncovered ticker are omitted."""
     total = sum(values.values())
     out: dict[str, tuple[list[str], float]] = {}
     for scenario_name, row in replay.items():
@@ -146,9 +134,8 @@ def estimate_betas(
     cash_like: Collection[str] = (),
     diagnostics: Diagnostics | None = None,
 ) -> dict[str, float]:
-    """Beta of each ticker versus ``market_series`` (legacy
-    ``_st_stima_beta``'s computation; the caller has already fetched
-    ``market_series`` at 5y/weekly and ``proxy_series[t]``/
+    """Beta of each ticker versus ``market_series`` (the caller has already
+    fetched ``market_series`` at 5y/weekly and ``proxy_series[t]``/
     ``fallback_series[t]`` at 5y/weekly for whichever proxy applies to
     ``t``).
 
@@ -242,10 +229,9 @@ def estimate_factor_sensitivities(
     factor_name: str = "factor",
     diagnostics: Diagnostics | None = None,
 ) -> FactorSensitivities:
-    """Sensitivity of each ticker to a sector factor purged of the market
-    (legacy ``_st_stima_fattore``): ``r_t = a + b*r_mkt + g*e_f`` with
-    ``e_f = r_factor - bf*r_mkt``, weekly log returns over 5 years; ``g`` is
-    rounded to three decimals.
+    """Sensitivity of each ticker to a sector factor purged of the market:
+    ``r_t = a + b*r_mkt + g*e_f`` with ``e_f = r_factor - bf*r_mkt``, weekly log
+    returns over 5 years; ``g`` is rounded to three decimals.
 
     Cash-like tickers get 0. A ticker with no series or fewer than 52
     overlapping weeks gets 0 and a ``stress_factor_fallback`` diagnostic. If
@@ -305,7 +291,7 @@ def estimate_factor_sensitivities(
 
 def price_change_for_shock(duration: float, shock_bps: float) -> float:
     """Linear price change for a parallel rate shock of ``shock_bps`` basis
-    points, convexity ignored (legacy ``_st_perdita_bond``).
+    points, convexity ignored.
 
     Duplicated from ``fixed_income.duration.price_change_for_shock`` on
     purpose; see the module docstring.
@@ -315,8 +301,7 @@ def price_change_for_shock(duration: float, shock_bps: float) -> float:
 
 @dataclass(frozen=True)
 class StressResult:
-    """One row of the historical or parametric stress table (legacy
-    ``_st_esegui_storici``/``_st_esegui_parametrici`` result dict)."""
+    """One row of the historical or parametric stress table."""
 
     name: str
     kind: Literal["historical", "parametric"]
@@ -337,7 +322,7 @@ def run_historical(
     total_value: float,
 ) -> list[StressResult]:
     """Apply the real historical changes selected by :func:`historical_replay`
-    to the portfolio (legacy ``_st_esegui_storici``)."""
+    to the portfolio."""
     results: list[StressResult] = []
     for scenario in scenarios:
         loss = 0.0
@@ -381,8 +366,7 @@ def run_parametric(
     factor_sensitivities: Mapping[str, FactorSensitivities] | None = None,
 ) -> list[StressResult]:
     """Apply beta-scaled market shocks, the estimated sector-factor shock and
-    per-instrument extra shocks to the portfolio (legacy
-    ``_st_esegui_parametrici``).
+    per-instrument extra shocks to the portfolio.
 
     ``factor_sensitivities[scenario.name]`` comes from
     :func:`estimate_factor_sensitivities` for the scenario's factor; the part

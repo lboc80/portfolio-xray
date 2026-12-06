@@ -1,5 +1,5 @@
-"""Currency exposure aggregation (legacy ``run_currency_exposure``, minus the
-print/chart: the aggregation loop and the little ``metriche`` dict).
+"""Currency exposure aggregation: the aggregation loop and the share of the
+main currencies in the total value.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ def exposure(
 
     Every ticker of ``equity_values`` with an entry in ``currency_map``
     contributes ``value * share`` to each of its currencies; tickers without
-    an entry are returned in ``missing`` (legacy ``mancanti``) and excluded.
+    an entry are returned in ``missing`` and excluded.
     Every bond contributes its full value to ``"EUR"``. Currencies whose
     aggregated exposure has an absolute value at or below ``min_abs`` are
     dropped from the result.
@@ -41,8 +41,7 @@ def exposure(
 
 
 def exposure_metrics(exposure: Mapping[str, float], total_value: float) -> dict[str, float]:
-    """USD/EUR/JPY share of the total portfolio value (legacy's ``metriche``
-    dict at the end of ``run_currency_exposure``)."""
+    """USD/EUR/JPY share of the total portfolio value."""
     return {
         "usd_pct": exposure.get("USD", 0.0) / total_value,
         "eur_pct": exposure.get("EUR", 0.0) / total_value,

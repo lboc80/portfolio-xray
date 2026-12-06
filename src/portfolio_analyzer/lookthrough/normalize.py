@@ -1,6 +1,4 @@
-"""Canonical names for countries, sectors and companies (legacy ``_PAESI_IT``,
-``_SETTORI_IT``, ``_paese_it``, ``_settore_it``, ``_chiave_azienda``,
-``_sigla_paese``, ``_gestisci_fondi_interni``).
+"""Canonical names for countries, sectors and companies.
 
 Aggregation keys are **English** names (countries: English short names;
 sectors: GICS names); the legacy Italian output labels live in the ``it``
@@ -25,7 +23,7 @@ __all__ = [
 ]
 
 UNKNOWN = "n/a"
-"""Canonical value for a missing country or sector (legacy ``"n.d."``)."""
+"""Canonical value for a missing country or sector."""
 
 FUNDS_SECTOR = "Funds (internal ETFs)"
 

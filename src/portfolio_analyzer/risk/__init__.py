@@ -1,10 +1,9 @@
 """Risk analytics: decomposition, drawdown, rolling metrics, tail risk and
 stress testing.
 
-The equity/fixed-income blend used by the risk-decomposition report (legacy
-``_rd_effetto_bond``) is not part of this package: it is
-``portfolio_analyzer.models.blend.bond_effect``, shared with the
-Black-Litterman/MV "total performance" blend.
+The equity/fixed-income blend used by the risk-decomposition report is not
+part of this package: it is ``portfolio_analyzer.models.blend.bond_effect``,
+shared with the Black-Litterman/MV "total performance" blend.
 """
 
 from __future__ import annotations

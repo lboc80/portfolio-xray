@@ -3,7 +3,7 @@
 :func:`load_config` reads the file, applies the normalisations the legacy
 applied to external files (currency maps that do not sum to one), builds the
 :class:`~portfolio_analyzer.config.models.AppConfig` and runs the cross-field
-checks of the legacy ``_valida_config``. Structural problems raise
+checks. Structural problems raise
 :class:`ConfigError` with every message at once; soft problems come back as
 diagnostics.
 """

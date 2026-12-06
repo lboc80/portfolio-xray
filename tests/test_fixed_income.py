@@ -65,10 +65,10 @@ def _check_case(bond: BondConfig, market_value: float, case: dict[str, object]) 
 def test_portfolio_step_up_bond_matches_reference(reference: dict[str, object]) -> None:
     case = reference["fixed_income"]["bonds"][0]  # type: ignore[index]
     assert case["isin"] == "IT0005547408"
-    # Hand-translated from the legacy BL_FIXED_INCOME entry (legacy script
-    # lines 127-141): nominale=8000.0, godimento=2023-06-13, scadenza=2027-06-13,
+    # Hand-translated from the bond entry of the reference run: nominal=8000.0,
+    # accrual start 2023-06-13, maturity 2027-06-13,
     # step_up=[(2023-06-13, 2025-06-13, 0.0325), (2025-06-13, 2027-06-13, 0.0400)],
-    # cedola_freq=4, premio_finale_pct=0.5.
+    # coupon frequency 4, final premium 0.5 %.
     bond = BondConfig(
         isin="IT0005547408",
         name="BTP VALORE GIU27",

@@ -1,4 +1,4 @@
-"""ECB EUR/USD reference rate (legacy ``_CAMBIO_BCE`` / ``_cambio_eurusd_bce``).
+"""ECB EUR/USD reference rate.
 
 Daily USD-per-EUR fixings since 1999 from the ECB data API (CSV export). The
 daily series is memoised, failure included, so the API is asked once per run;

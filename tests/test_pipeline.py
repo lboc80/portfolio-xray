@@ -26,12 +26,24 @@ def scenario() -> ReferenceScenario:
     return reference_scenario()
 
 
+def with_holdings_dir(config: AppConfig, directory: Path) -> AppConfig:
+    """The config with the look-through cache in ``directory`` (never the cwd)."""
+    lookthrough = config.model.lookthrough.model_copy(update={"holdings_dir": str(directory)})
+    return config.model_copy(
+        update={"model": config.model.model_copy(update={"lookthrough": lookthrough})}
+    )
+
+
 @pytest.fixture(scope="module")
-def analysis(scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path) -> Any:
+def analysis(
+    scenario: ReferenceScenario,
+    example_config: AppConfig,
+    examples_dir: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Any:
+    config = with_holdings_dir(example_config, tmp_path_factory.mktemp("holdings"))
     with activate(scenario.yahoo, scenario.http):
-        return run_analysis(
-            example_config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of
-        )
+        return run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
 
 
 def test_portfolio_and_totals(analysis: Any, reference: dict[str, Any]) -> None:
@@ -157,12 +169,73 @@ def test_mean_variance_net_of_tax(analysis: Any, reference: dict[str, Any]) -> N
     assert len(analysis.mean_variance.corners) == len(reference["mean_variance"]["corners"])
 
 
+def test_lookthrough(analysis: Any, reference: dict[str, Any]) -> None:
+    lt = analysis.lookthrough
+    assert lt is not None
+    ref = reference["lookthrough"]
+    metrics = reference["section_metrics"]["Concentrazione"]
+    assert lt.coverage_summary.fraction == pytest.approx(metrics["lookthrough_copertura"])
+    assert len(lt.companies) == len(ref["by_company"]["data"])
+    assert lt.concentration.hhi_funds == pytest.approx(metrics["hhi_etf"])
+    assert lt.concentration.hhi_companies == pytest.approx(metrics["hhi_titoli"])
+    assert lt.concentration.top_shares[10] == pytest.approx(metrics["peso_top10"])
+    assert lt.concentration.highlight_portfolio == pytest.approx(metrics["peso_mag7"])
+    assert lt.concentration.highlight_benchmark == pytest.approx(ref["highlight_group_bench_share"])
+    assert lt.overlap is not None
+    assert lt.overlap.n_multi == ref["overlap_summary"]["n_multi"]
+    assert len(lt.pairs) == len(ref["overlap_pairs"]["data"])
+    assert len(lt.venn) == len(lt.pairs)
+
+
+def test_lookthrough_is_skipped_below_the_minimum_coverage(
+    scenario: ReferenceScenario,
+    example_config: AppConfig,
+    examples_dir: Path,
+    tmp_path: Path,
+) -> None:
+    """With every source unreachable and a high bar, the section is dropped
+    with a warning instead of reporting unrepresentative companies."""
+    config = with_holdings_dir(example_config, tmp_path)
+    config = config.model_copy(
+        update={
+            "model": config.model.model_copy(
+                update={
+                    "lookthrough": config.model.lookthrough.model_copy(
+                        update={"min_coverage": 0.999}
+                    )
+                }
+            )
+        }
+    )
+    with activate(scenario.yahoo, scenario.http):
+        result = run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
+    assert result.lookthrough is None
+    assert result.diagnostics.has("lookthrough_low_coverage")
+
+
+def test_lookthrough_can_be_disabled(
+    scenario: ReferenceScenario,
+    example_config: AppConfig,
+    examples_dir: Path,
+    tmp_path: Path,
+) -> None:
+    config = with_holdings_dir(example_config, tmp_path)
+    off = config.model.lookthrough.model_copy(update={"enabled": False})
+    config = config.model_copy(
+        update={"model": config.model.model_copy(update={"lookthrough": off})}
+    )
+    with activate(scenario.yahoo, scenario.http):
+        result = run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
+    assert result.lookthrough is None
+    assert not result.diagnostics.has("lookthrough_low_coverage")
+
+
 def test_pipeline_without_views_uses_the_prior(
-    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path, tmp_path: Path
 ) -> None:
     """With no Black-Litterman views the posterior is the prior (the library
     cannot be instantiated without views): the run must not fail."""
-    config = example_config.model_copy(update={"views": []})
+    config = with_holdings_dir(example_config, tmp_path).model_copy(update={"views": []})
     with activate(scenario.yahoo, scenario.http):
         result = run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
     bl = result.black_litterman

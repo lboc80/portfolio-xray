@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from portfolio_analyzer.cli import main
@@ -11,7 +12,10 @@ from portfolio_analyzer.testing.fakes import activate
 from portfolio_analyzer.testing.scenario import reference_scenario
 
 
-def test_analyze_command_runs_end_to_end(examples_dir: Path, tmp_path: Path) -> None:
+def test_analyze_command_runs_end_to_end(
+    examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # the holdings cache is written relative to the cwd
     scenario = reference_scenario()
     runner = CliRunner()
     json_out = tmp_path / "result.json"

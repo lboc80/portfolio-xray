@@ -1,8 +1,8 @@
 """Modified duration and a linear rate-shock approximation.
 
-Ports the legacy ``calcola_duration`` (modified duration from the cash-flow
-schedule, discounted at the bond's own YTM) and ``_st_perdita_bond`` (the
-stress-test linear approximation ``-duration * dy``, convexity ignored).
+Modified duration from the cash-flow schedule, discounted at the bond's own
+YTM, and the stress-test linear approximation ``-duration * dy`` (convexity
+ignored).
 """
 
 from __future__ import annotations
@@ -19,8 +19,7 @@ _DAYS_PER_YEAR = 365.25
 
 
 def modified_duration(bond: BondConfig, market_value: float, as_of: date) -> float:
-    """Modified duration computed from the cash-flow schedule (legacy
-    ``calcola_duration``)."""
+    """Modified duration computed from the cash-flow schedule."""
     flows, _accrued = cash_flows(bond, as_of)
     if not flows:
         return 0.0
@@ -37,5 +36,5 @@ def modified_duration(bond: BondConfig, market_value: float, as_of: date) -> flo
 
 def price_change_for_shock(duration: float, shock_bps: float) -> float:
     """Linear price change for a parallel rate shock of ``shock_bps`` basis
-    points, convexity ignored (legacy ``_st_perdita_bond``)."""
+    points, convexity ignored."""
     return -duration * (shock_bps / 10000.0)

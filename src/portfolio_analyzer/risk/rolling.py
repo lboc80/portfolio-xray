@@ -1,5 +1,4 @@
-"""Rolling return / volatility / Sharpe of a portfolio value series (legacy
-``_rd_rolling_metrics``).
+"""Rolling return / volatility / Sharpe of a portfolio value series.
 
 Since v4.10 the statistics are weekly: the value series is resampled to
 Friday closes (so holidays and weekend NAVs do not matter), returns are
@@ -36,8 +35,7 @@ def rolling_metrics(
     portfolio_value: pd.Series, windows_months: Sequence[int], risk_free_rate: float
 ) -> tuple[dict[int, RollingWindow | None], pd.Series]:
     """Rolling annualised return/vol/Sharpe of a portfolio value
-    series, for each window in ``windows_months`` (legacy
-    ``_rd_rolling_metrics``).
+    series, for each window in ``windows_months``.
 
     Returns ``(by_window, weekly_returns)``; ``by_window[m]`` is ``None`` when
     the series is shorter than the ``m``-month window (``round(m * 52 / 12)``

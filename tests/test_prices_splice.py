@@ -69,7 +69,7 @@ def make_fetch(scenario: ReferenceScenario):  # type: ignore[no-untyped-def]
 
 
 def make_to_eur(scenario: ReferenceScenario):  # type: ignore[no-untyped-def]
-    """The legacy ``serie_in_eur`` for the USD proxies of the scenario.
+    """The EUR conversion of the legacy run, for the USD proxies of the scenario.
 
     The rate is rounded to four decimals because that is the precision of the
     ECB CSV the legacy parsed; feeding the raw synthetic rate would shift

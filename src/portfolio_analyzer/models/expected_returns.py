@@ -1,5 +1,5 @@
 """The single expected-return estimator shared by mean-variance and the
-efficient frontier (legacy ``stima_mu_attesi``).
+efficient frontier.
 
 The legacy comment is explicit about why this is one function, not two: mean-
 variance and the frontier used to have different estimators, which made their
@@ -31,7 +31,7 @@ def shrunk_expected_returns(
     cash_like_yields: Mapping[str, float] | None = None,
 ) -> pd.Series:
     """CAGR historical return shrunk towards ``long_term_return``, then
-    floored/capped and discounted (legacy ``stima_mu_attesi``).
+    floored/capped and discounted.
 
     Parameters
     ----------

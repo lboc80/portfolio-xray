@@ -1,4 +1,4 @@
-"""Measured yield of a money-market fund (legacy v4.10 ``rendimento_monetario``).
+"""Measured yield of a money-market fund.
 
 A money-market fund earns roughly today's short rate: neither the average since
 2008 (years of zero or negative rates) nor the risk-free assumption. The yield

@@ -1,10 +1,9 @@
 """Coupon schedule and accrued interest for a bond position.
 
-Ports the legacy ``_add_mesi`` (month arithmetic) and ``_flussi_bond`` (future
-cash flows plus accrued interest, generated backwards from maturity so the
-bond's exact issue date is never needed). The maths is unchanged; only the
-bond dict becomes :class:`~portfolio_analyzer.config.models.BondConfig` and the
-implicit ``date.today()`` becomes an explicit ``as_of``.
+Month arithmetic, and the future cash flows plus accrued interest, generated
+backwards from maturity so the bond's exact issue date is never needed. The
+bond is a :class:`~portfolio_analyzer.config.models.BondConfig` and the
+valuation date is an explicit ``as_of``.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ def _is_leap(year: int) -> bool:
 
 def add_months(d: date, months: int) -> date:
     """Add ``months`` (may be negative) to ``d``, clamping the day to the
-    length of the target month (legacy ``_add_mesi``)."""
+    length of the target month."""
     m = d.month - 1 + months
     y = d.year + m // 12
     m = m % 12 + 1
@@ -36,7 +35,7 @@ def add_months(d: date, months: int) -> date:
 
 def cash_flows(bond: BondConfig, as_of: date) -> tuple[list[tuple[date, float]], float]:
     """Future cash flows ``[(date, amount)]`` on the nominal held, plus the
-    accrued interest as of ``as_of`` (legacy ``_flussi_bond``).
+    accrued interest as of ``as_of``.
 
     Handles zero-coupon, fixed-coupon and step-up bonds. Coupon dates are
     generated backwards from maturity: this is the legacy's way of avoiding

@@ -43,6 +43,7 @@ _STAGES = [
     "Running the stress test",
     "Running Monte Carlo simulations",
     "Computing the efficient frontier",
+    "Looking through the funds",
     "Done",
 ]
 
@@ -192,8 +193,8 @@ def _render(console: Console, a: PortfolioAnalysis) -> None:
     for _, row in a.risk_decomposition.head(8).iterrows():
         risk.add_row(
             str(row["Ticker"]),
-            f"{row['Peso_cap']:.1%}",
-            f"{row['Pct_rischio']:.1%}",
+            f"{row['Weight']:.1%}",
+            f"{row['Risk_share']:.1%}",
             f"{row['Ratio']:.2f}",
         )
     console.print(risk)
