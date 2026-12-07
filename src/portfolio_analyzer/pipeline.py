@@ -30,6 +30,8 @@ from portfolio_analyzer.fixed_income.duration import modified_duration
 from portfolio_analyzer.fixed_income.settlement import settlement_date
 from portfolio_analyzer.fixed_income.ytm import yield_to_maturity
 from portfolio_analyzer.importers.registry import load_portfolio
+from portfolio_analyzer.instruments.currency import quote_currency
+from portfolio_analyzer.instruments.resolver import IsinResolver, overrides_from_config
 from portfolio_analyzer.lookthrough.aggregate import (
     Concentration,
     CoverageSummary,
@@ -40,7 +42,9 @@ from portfolio_analyzer.lookthrough.aggregate import (
     coverage_summary,
 )
 from portfolio_analyzer.lookthrough.base import HttpGet
+from portfolio_analyzer.lookthrough.currency import exposure_from_holdings
 from portfolio_analyzer.lookthrough.fetch import holdings_for_instrument
+from portfolio_analyzer.lookthrough.issuers import etfcompare
 from portfolio_analyzer.lookthrough.overlap import (
     OverlapSummary,
     overlap_summary,
@@ -70,6 +74,7 @@ from portfolio_analyzer.portfolio.aggregate import (
     fund_values,
     mark_to_market,
 )
+from portfolio_analyzer.portfolio.infer import complete_config
 from portfolio_analyzer.portfolio.schema import Portfolio
 from portfolio_analyzer.portfolio.tax import position_gains, sale_tax, tax_rates
 from portfolio_analyzer.prices.base import Interval, Period
@@ -112,6 +117,7 @@ __all__ = [
     "LookthroughSection",
     "PortfolioAnalysis",
     "ProgressCallback",
+    "fetch_fund_holdings",
     "run_analysis",
     "run_lookthrough",
 ]
@@ -268,6 +274,13 @@ def run_analysis(
 
     stage("Importing portfolio")
     raw = load_portfolio(portfolio_path, config)
+    resolver = IsinResolver(
+        config.sources.openfigi,
+        overrides_from_config(config),
+        cache_file=_ticker_cache(config),
+        diagnostics=diagnostics,
+    )
+    config = complete_config(config, raw, resolver, diagnostics, facts=etfcompare.fund_facts)
     portfolio = classify(raw, config, diagnostics)
     resolved_as_of = _resolve_as_of(as_of, portfolio)
 
@@ -411,11 +424,8 @@ def run_analysis(
     )
 
     stage("Aggregating currency exposure")
-    currency_map: dict[str, dict[str, float]] = {}
-    for t in tickers:
-        row = config.instruments[isin_by_ticker[t]].currency_exposure
-        if row:
-            currency_map[t] = row
+    fund_holdings = fetch_fund_holdings(config, values, isin_by_ticker, diagnostics=diagnostics)
+    currency_map = _currency_map(config, tickers, isin_by_ticker, fund_holdings, diagnostics)
     exposure, _missing_currency = currency_exposure(values, bond_vals, currency_map)
     currency_metrics = currency_exposure_metrics(exposure, total_value)
 
@@ -477,6 +487,7 @@ def run_analysis(
         total_value,
         isin_by_ticker,
         benchmark=_benchmark_ticker(config, model.black_litterman.benchmark, ticker_by_isin),
+        fetched=fund_holdings,
         diagnostics=diagnostics,
     )
 
@@ -514,6 +525,47 @@ def run_analysis(
 
 
 # ------------------------------------------------------------------ helpers
+def _equity_values(config: AppConfig, values: dict[str, float]) -> dict[str, float]:
+    """The fund positions that are looked through (cash-like funds are not)."""
+    cash_like = {c.ticker for c in config.instruments.values() if c.cash_like and c.ticker}
+    return {t: v for t, v in values.items() if t not in cash_like}
+
+
+def fetch_fund_holdings(
+    config: AppConfig,
+    values: dict[str, float],
+    isin_by_ticker: dict[str, str],
+    *,
+    get: HttpGet = http_get,
+    now: Callable[[], datetime] = datetime.now,
+    diagnostics: Diagnostics | None = None,
+) -> list[FundInput]:
+    """The holdings of every looked-through fund (empty when the look-through
+    is disabled). Shared by the currency exposure and :func:`run_lookthrough`
+    so nothing is downloaded twice."""
+    cfg = config.model.lookthrough
+    if not cfg.enabled:
+        return []
+    funds: list[FundInput] = []
+    for ticker, value in _equity_values(config, values).items():
+        isin = isin_by_ticker.get(ticker, ticker)
+        instrument = config.instruments.get(isin)
+        held = holdings_for_instrument(
+            ticker,
+            isin,
+            instrument.holdings_sources if instrument else [],
+            holdings_dir=Path(cfg.holdings_dir),
+            cache_days=cfg.cache_days,
+            get=get,
+            now=now,
+            reject_countries=instrument.holdings_reject_countries if instrument else (),
+            use_default_chain=True,
+            diagnostics=diagnostics,
+        )
+        funds.append(FundInput(ticker, value, held))
+    return funds
+
+
 def run_lookthrough(
     config: AppConfig,
     values: dict[str, float],
@@ -521,6 +573,7 @@ def run_lookthrough(
     isin_by_ticker: dict[str, str],
     *,
     benchmark: str | None = None,
+    fetched: Sequence[FundInput] | None = None,
     get: HttpGet = http_get,
     now: Callable[[], datetime] = datetime.now,
     diagnostics: Diagnostics | None = None,
@@ -539,29 +592,14 @@ def run_lookthrough(
     cfg = config.model.lookthrough
     if not cfg.enabled:
         return None
-    cash_like = {c.ticker for c in config.instruments.values() if c.cash_like and c.ticker}
-    equity = {t: v for t, v in values.items() if t not in cash_like}
-    if not equity:
+    if not _equity_values(config, values):
         diag.info("lookthrough_no_equity", "No equity fund to look through.")
         return None
-
-    funds: list[FundInput] = []
-    for ticker, value in equity.items():
-        isin = isin_by_ticker.get(ticker, ticker)
-        instrument = config.instruments.get(isin)
-        held = holdings_for_instrument(
-            ticker,
-            isin,
-            instrument.holdings_sources if instrument else [],
-            holdings_dir=Path(cfg.holdings_dir),
-            cache_days=cfg.cache_days,
-            get=get,
-            now=now,
-            reject_countries=instrument.holdings_reject_countries if instrument else (),
-            use_default_chain=True,
-            diagnostics=diag,
-        )
-        funds.append(FundInput(ticker, value, held))
+    funds = (
+        list(fetched)
+        if fetched is not None
+        else fetch_fund_holdings(config, values, isin_by_ticker, get=get, now=now, diagnostics=diag)
+    )
 
     rows, coverage = build_lookthrough(funds)
     summary = coverage_summary(coverage)
@@ -598,6 +636,51 @@ def run_lookthrough(
     )
 
 
+def _ticker_cache(config: AppConfig) -> Path:
+    """Where resolved tickers are remembered: the configured file, else next
+    to the holdings cache."""
+    configured = config.sources.openfigi.cache_file
+    if configured:
+        return Path(configured)
+    return Path(config.model.lookthrough.holdings_dir) / "tickers.json"
+
+
+def _currency_map(
+    config: AppConfig,
+    tickers: Sequence[str],
+    isin_by_ticker: dict[str, str],
+    funds: Sequence[FundInput],
+    diagnostics: Diagnostics,
+) -> dict[str, dict[str, float]]:
+    """Currency exposure per ticker: the configured one, else derived from the
+    countries of the fund's holdings, else the quote currency (assumed)."""
+    frames = {f.ticker: f.holdings.frame for f in funds}
+    out: dict[str, dict[str, float]] = {}
+    for t in tickers:
+        configured = config.instruments[isin_by_ticker[t]].currency_exposure
+        if configured:
+            out[t] = configured
+            continue
+        frame = frames.get(t)
+        if frame is not None and not frame.empty:
+            out[t] = exposure_from_holdings(frame)
+            diagnostics.info(
+                "currency_from_holdings",
+                f"{t}: currency exposure derived from the countries of its holdings",
+                ticker=t,
+            )
+        else:
+            currency = quote_currency(t, config.sources.ticker_currency_overrides)
+            out[t] = {currency: 1.0}
+            diagnostics.warn(
+                "currency_assumed_quote",
+                f"{t}: no currency exposure and no holdings; assuming 100% {currency}"
+                " (its quote currency)",
+                ticker=t,
+            )
+    return out
+
+
 def _resolve_as_of(as_of: date | None, portfolio: Portfolio) -> date:
     if as_of is not None:
         return as_of
@@ -614,8 +697,8 @@ def _ticker_maps(config: AppConfig) -> tuple[dict[str, str], dict[str, str]]:
     for isin, cfg in config.instruments.items():
         if cfg.ticker is None:
             raise ValueError(
-                f"{isin}: no ticker configured and automatic ISIN resolution is not"
-                " wired into the pipeline yet; add `ticker:` to its instrument entry"
+                f"{isin}: no ticker configured and none could be resolved from the ISIN;"
+                " add `ticker:` to its instrument entry"
             )
         ticker_by_isin[isin] = cfg.ticker
     isin_by_ticker = {t: i for i, t in ticker_by_isin.items()}

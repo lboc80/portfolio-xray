@@ -15,6 +15,7 @@ the fund is returned with the note ``partial``.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -30,7 +31,16 @@ from portfolio_analyzer.lookthrough.base import (
 from portfolio_analyzer.lookthrough.normalize import canonical_country, canonical_sector
 from portfolio_analyzer.prices.http import http_get
 
-__all__ = ["MAX_TOTAL", "MIN_TOTAL", "fetch", "parse_response", "url_for"]
+__all__ = [
+    "MAX_TOTAL",
+    "MIN_TOTAL",
+    "FundFacts",
+    "fetch",
+    "fund_facts",
+    "parse_facts",
+    "parse_response",
+    "url_for",
+]
 
 _URL = "https://etfcompare.eu/api/fund?q="
 MIN_TOTAL = 50.0
@@ -106,3 +116,38 @@ def fetch(source: EtfCompareSource, isin: str, get: HttpGet = http_get) -> Fetch
     except ValueError as exc:
         raise SourceError(f"{target}: not JSON (a bot or error page?)") from exc
     return parse_response(payload, target)
+
+
+@dataclass(frozen=True)
+class FundFacts:
+    """What the service says about the fund itself (strings as published)."""
+
+    name: str
+    focus: str
+    """Investment focus, e.g. ``Equity, World`` or ``Money Market, EUR``."""
+    index: str
+    inception_date: str
+
+
+def parse_facts(payload: Any) -> FundFacts | None:
+    """The fund facts in an API answer; ``None`` when the fund is unknown."""
+    if not isinstance(payload, dict) or not payload.get("found"):
+        return None
+    fund = payload.get("fund")
+    if not isinstance(fund, dict):
+        return None
+    return FundFacts(
+        name=str(fund.get("name") or ""),
+        focus=str(fund.get("investmentFocus") or ""),
+        index=str(fund.get("index") or ""),
+        inception_date=str(fund.get("inceptionDate") or ""),
+    )
+
+
+def fund_facts(isin: str, get: HttpGet = http_get) -> FundFacts | None:
+    """Facts of the fund ``isin``; ``None`` when the service does not answer
+    usefully (the facts are a hint, never a requirement)."""
+    try:
+        return parse_facts(json.loads(get(url_for(isin)).content))
+    except Exception:
+        return None

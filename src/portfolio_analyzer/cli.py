@@ -21,7 +21,7 @@ from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeEl
 from rich.table import Table
 
 from portfolio_analyzer import __version__
-from portfolio_analyzer.config import ConfigError, load_config
+from portfolio_analyzer.config import AppConfig, ConfigError, load_config
 from portfolio_analyzer.importers import ExportParseError
 from portfolio_analyzer.pipeline import PortfolioAnalysis, run_analysis
 from portfolio_analyzer.portfolio.aggregate import UnknownInstrumentError
@@ -62,9 +62,12 @@ def main() -> None:
 @click.option(
     "--config",
     "config_path",
-    required=True,
+    default=None,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="YAML configuration file (see examples/config.example.yaml).",
+    help=(
+        "Optional YAML file overriding what is inferred from the portfolio"
+        " (see examples/config.example.yaml)."
+    ),
 )
 @click.option(
     "--as-of",
@@ -82,25 +85,28 @@ def main() -> None:
 @click.option("--quiet", is_flag=True, help="No progress bar (plain log lines instead).")
 def analyze(
     portfolio_csv: Path,
-    config_path: Path,
+    config_path: Path | None,
     as_of_str: str | None,
     json_path: Path | None,
     quiet: bool,
 ) -> None:
     """Run every analysis on PORTFOLIO_CSV and print a summary."""
     console = Console()
-    try:
-        loaded = load_config(config_path)
-    except ConfigError as exc:
-        console.print(f"[bold red]Configuration error:[/] {exc}")
-        raise SystemExit(1) from exc
-    for d in loaded.diagnostics:
-        console.print(f"[dim]{d}[/]")
+    config = AppConfig()
+    if config_path is not None:
+        try:
+            loaded = load_config(config_path)
+        except ConfigError as exc:
+            console.print(f"[bold red]Configuration error:[/] {exc}")
+            raise SystemExit(1) from exc
+        config = loaded.config
+        for d in loaded.diagnostics:
+            console.print(f"[dim]{d}[/]")
 
     as_of = date.fromisoformat(as_of_str) if as_of_str else None
 
     try:
-        analysis = _run_with_progress(console, loaded.config, portfolio_csv, as_of, quiet)
+        analysis = _run_with_progress(console, config, portfolio_csv, as_of, quiet)
     except (UnknownInstrumentError, ExportParseError, ValueError) as exc:
         console.print(f"[bold red]Error:[/] {exc}")
         raise SystemExit(1) from exc
@@ -259,6 +265,12 @@ def _render(console: Console, a: PortfolioAnalysis) -> None:
             "Min Volatility", f"{point.ret:.2%}", f"{point.vol:.2%}", f"{point.sharpe:.2f}"
         )
     console.print(frontier)
+
+    inferred = [d for d in a.diagnostics if d.code in ("instrument_inferred", "ticker_resolved")]
+    if inferred:
+        console.print("\n[bold]Inferred from the portfolio file (override in the YAML):[/]")
+        for d in inferred:
+            console.print(f"  [dim]-[/] {d.message}")
 
     warnings = [d for d in a.diagnostics if d.severity == "warning"]
     if warnings:

@@ -1,0 +1,217 @@
+"""Inference of the configuration from the portfolio file alone."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from portfolio_analyzer.cli import main
+from portfolio_analyzer.config import AppConfig
+from portfolio_analyzer.config.models import InstrumentConfig
+from portfolio_analyzer.diagnostics import Diagnostics
+from portfolio_analyzer.importers.registry import load_portfolio
+from portfolio_analyzer.instruments.resolver import IsinResolver
+from portfolio_analyzer.lookthrough.issuers.etfcompare import FundFacts
+from portfolio_analyzer.pipeline import run_analysis
+from portfolio_analyzer.portfolio.aggregate import UnknownInstrumentError, classify
+from portfolio_analyzer.portfolio.infer import complete_config, is_bond_like, is_cash_like
+from portfolio_analyzer.portfolio.schema import Portfolio, Position
+from portfolio_analyzer.testing.fakes import FakeResponse, activate
+from portfolio_analyzer.testing.openfigi_fake import FakeOpenFigi, install
+from portfolio_analyzer.testing.scenario import reference_scenario
+
+WORLD, SMALL, CASH, BOND, GHOST = (
+    "IE0000000009",
+    "IE0000000017",
+    "LU0000000013",
+    "IT0000000015",
+    "XS0000000019",
+)
+_EXCHANGE_OF_SUFFIX = {".DE": "GY", ".MI": "IM"}
+
+
+def portfolio() -> Portfolio:
+    def pos(isin: str, name: str, value: float) -> Position:
+        return Position(isin=isin, name=name, quantity=10, value=value)
+
+    return Portfolio.from_positions(
+        [
+            pos(WORLD, "TEST WORLD UCITS ETF", 6000.0),
+            pos(SMALL, "TEST SMALL CAP UCITS ETF", 3000.0),
+            pos(CASH, "TEST EUR OVERNIGHT RATE SWAP", 1000.0),
+            pos(BOND, "BTP TEST 2030", 500.0),
+            pos(GHOST, "UNLISTED FUND", 400.0),
+        ],
+        extraction_date=datetime(2026, 1, 1),
+    )
+
+
+def figi(**tickers: str) -> FakeOpenFigi:
+    return FakeOpenFigi(
+        listings={isin: [{"ticker": t, "exchCode": "GY"}] for isin, t in tickers.items()}
+    )
+
+
+def resolver(fake: FakeOpenFigi, diag: Diagnostics, config: AppConfig) -> IsinResolver:
+    return IsinResolver(config.sources.openfigi, diagnostics=diag, post=fake.post)
+
+
+def test_name_heuristics() -> None:
+    assert is_bond_like("BTP VALORE SC GIU27 EUR CUM") and not is_bond_like("ISHARES CORE MSCI")
+    assert is_cash_like("XTRACKERS II EUR OVERNIGHT RATE SWAP") and not is_cash_like("MSCI WORLD")
+
+
+def test_funds_are_inferred_and_unpriceable_lines_left_out() -> None:
+    diag = Diagnostics()
+    config = AppConfig()
+    done = complete_config(
+        config,
+        portfolio(),
+        resolver(figi(**{WORLD: "WRLD", SMALL: "SMLL", CASH: "OVRN"}), diag, config),
+        diag,
+    )
+    assert set(done.instruments) == {WORLD, SMALL, CASH}
+    world = done.instruments[WORLD]
+    assert (world.ticker, world.label, world.cash_like) == (
+        "WRLD.DE",
+        "TEST WORLD UCITS ETF",
+        False,
+    )
+    assert done.instruments[CASH].cash_like
+    # the sleeve is 10 000: WORLD weighs 60 %, bounds are weight +- delta
+    delta = config.model.bounds_delta
+    assert world.bounds == pytest.approx((0.6 - delta, 0.6 + delta))
+    assert diag.has("bond_not_configured") and diag.has("instrument_unresolved")
+    assert done.portfolio.unknown_isin == "warn"
+    typed = classify(portfolio(), done, diag)
+    assert {p.isin for p in typed.unknown} == {BOND, GHOST}
+
+
+def test_cash_like_from_the_fund_facts() -> None:
+    config = AppConfig()
+    diag = Diagnostics()
+    focus = {SMALL: "Equity, World", CASH: "Money Market, EUR"}
+    asked: list[str] = []
+
+    def facts(isin: str) -> FundFacts | None:
+        asked.append(isin)
+        return FundFacts("n", focus.get(isin, ""), "", "")
+
+    fake = figi(**{WORLD: "WRLD", SMALL: "SMLL", CASH: "FUND"})
+    plain = Portfolio.from_positions(  # the same funds, none with a telling name
+        [p.model_copy(update={"name": f"FUND {p.isin}"}) for p in portfolio().positions[:3]]
+    )
+    done = complete_config(config, plain, resolver(fake, diag, config), diag, facts=facts)
+    assert [i for i, c in done.instruments.items() if c.cash_like] == [CASH]
+    assert "cash-like by fund facts" in next(
+        d.message for d in diag if d.context.get("isin") == CASH and d.code == "instrument_inferred"
+    )
+    assert CASH in asked
+
+
+def test_a_configured_instrument_is_never_touched() -> None:
+    mine = InstrumentConfig(ticker="MINE.MI", bounds=(0.1, 0.9), label="Mine")
+    config = AppConfig(instruments={WORLD: mine})
+    diag = Diagnostics()
+    fake = figi(**{SMALL: "SMLL"})
+    done = complete_config(config, portfolio(), resolver(fake, diag, config), diag)
+    assert done.instruments[WORLD] == mine
+    assert done.instruments[SMALL].ticker == "SMLL.DE"
+    assert [job["idValue"] for job in fake.calls[0][1]] == [SMALL, CASH, GHOST]
+    assert done.portfolio.unknown_isin == "error"  # a configured file keeps its strictness
+    with pytest.raises(UnknownInstrumentError):
+        classify(portfolio(), done, diag)
+
+
+def test_a_configured_instrument_without_ticker_gets_one() -> None:
+    config = AppConfig(instruments={WORLD: InstrumentConfig(bounds=(0.1, 0.9))})
+    diag = Diagnostics()
+    done = complete_config(
+        config, portfolio(), resolver(figi(**{WORLD: "WRLD"}), diag, config), diag
+    )
+    assert done.instruments[WORLD].ticker == "WRLD.DE"
+    assert done.instruments[WORLD].bounds == (0.1, 0.9)
+    assert diag.has("ticker_resolved")
+
+
+def test_complete_config_is_a_no_op_for_a_described_portfolio(examples_dir: Path) -> None:
+    from portfolio_analyzer.config import load_config
+
+    config = load_config(examples_dir / "config.example.yaml").config
+    raw = load_portfolio(examples_dir / "example_portfolio.csv", config)
+    fake = FakeOpenFigi()
+    diag = Diagnostics()
+    assert complete_config(config, raw, resolver(fake, diag, config), diag) is config
+    assert fake.calls == []
+
+
+def world_answer(url: str, params: dict) -> FakeResponse:
+    rows = [
+        {"name": "Apple Inc", "weight": 70.0, "countryCode": "US", "assetClass": "EQ.STOCK"},
+        {"name": "Toyota", "weight": 30.0, "countryCode": "JP", "assetClass": "EQ.STOCK"},
+    ]
+    body = {"found": True, "fund": {}, "holdings": {"ok": True, "holdings": rows}}
+    return FakeResponse(200, json.dumps(body).encode())
+
+
+@pytest.fixture
+def listings(example_config: AppConfig) -> FakeOpenFigi:
+    """OpenFIGI answers that map each example ISIN to its configured ticker."""
+    entries = {}
+    for isin, inst in example_config.instruments.items():
+        symbol, _, suffix = str(inst.ticker).partition(".")
+        entries[isin] = [{"ticker": symbol, "exchCode": _EXCHANGE_OF_SUFFIX["." + suffix]}]
+    # the scenario's Xetra listing of the core fund is delisted; Milan has data
+    entries["IE00B4L5Y983"] = [{"ticker": "SWDA", "exchCode": "IM"}]
+    return FakeOpenFigi(listings=entries)
+
+
+def test_pipeline_runs_with_no_configuration(
+    listings: FakeOpenFigi, examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    install(monkeypatch, listings)
+    scenario = reference_scenario()
+    scenario.http.add("https://etfcompare.eu/api/fund?q=IE00B4L5Y983", world_answer)
+    with activate(scenario.yahoo, scenario.http):
+        result = run_analysis(
+            AppConfig(), examples_dir / "example_portfolio.csv", as_of=scenario.as_of
+        )
+    assert "SWDA.MI" in result.tickers and "XEON.DE" in result.tickers
+    assert result.bonds == []  # the BTP is not configured: skipped, not guessed
+    assert result.diagnostics.has("bond_not_configured")
+    assert result.diagnostics.has("instrument_inferred")
+    # the core fund's currencies come from its holdings; the rest has no source
+    # in the scenario, so its quote currency is assumed (and said)
+    assert result.diagnostics.has("currency_from_holdings")
+    assert result.diagnostics.has("currency_assumed_quote")
+    assert result.currency_exposure["USD"] > 0 and result.currency_exposure["JPY"] > 0
+    assert (tmp_path / "holdings" / "tickers.json").is_file()
+    weights = result.mean_variance.weights
+    assert sum(weights.values()) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_cli_analyze_without_config(
+    listings: FakeOpenFigi, examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    install(monkeypatch, listings)
+    scenario = reference_scenario()
+    with activate(scenario.yahoo, scenario.http):
+        result = CliRunner().invoke(
+            main,
+            [
+                "analyze",
+                str(examples_dir / "example_portfolio.csv"),
+                "--as-of",
+                str(scenario.as_of),
+                "--quiet",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    assert "Inferred from the portfolio file" in result.output
+    assert "SWDA.MI" in result.output
