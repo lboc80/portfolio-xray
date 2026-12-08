@@ -27,6 +27,15 @@ import yfinance.shared  # noqa: F401
 ROOT = Path(__file__).resolve().parent.parent
 
 
+@pytest.fixture(autouse=True)
+def _no_request_spacing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fakes answer instantly; spacing requests to one host would only
+    make the suite sleep."""
+    from portfolio_analyzer.prices.http import THROTTLE
+
+    monkeypatch.setattr(THROTTLE, "min_interval", 0.0)
+
+
 @pytest.fixture(scope="session")
 def repo_root() -> Path:
     return ROOT

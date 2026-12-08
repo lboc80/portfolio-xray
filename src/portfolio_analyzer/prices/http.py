@@ -7,11 +7,16 @@ looked up on the module at call time so that
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
+from urllib.parse import urlsplit
 
 import requests
 
-__all__ = ["UA_HEADERS", "http_get"]
+__all__ = ["MIN_INTERVAL", "THROTTLE", "UA_HEADERS", "HostThrottle", "http_get"]
+
+MIN_INTERVAL = 0.5
+"""Seconds between two requests to the same host."""
 
 #: Default request headers (legacy ``_UA``).
 UA_HEADERS: dict[str, str] = {
@@ -25,6 +30,38 @@ UA_HEADERS: dict[str, str] = {
 }
 
 
+class HostThrottle:
+    """Keeps consecutive requests to one host at least ``min_interval`` seconds
+    apart, so a run over many funds does not hammer a third-party service.
+
+    The clock and the sleep are injectable so tests need not wait."""
+
+    def __init__(
+        self,
+        min_interval: float,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.min_interval = min_interval
+        self.clock = clock
+        self.sleep = sleep
+        self._last: dict[str, float] = {}
+
+    def wait(self, url: str) -> None:
+        """Block until ``url``'s host may be contacted again, then note the call."""
+        host = urlsplit(url).netloc
+        last = self._last.get(host)
+        if last is not None:
+            remaining = self.min_interval - (self.clock() - last)
+            if remaining > 0:
+                self.sleep(remaining)
+        self._last[host] = self.clock()
+
+
+THROTTLE = HostThrottle(MIN_INTERVAL)
+"""Shared by every :func:`http_get` call of the process."""
+
+
 def http_get(
     url: str,
     timeout: float = 40,
@@ -32,9 +69,12 @@ def http_get(
 ) -> requests.Response:
     """GET ``url`` with :data:`UA_HEADERS` (plus ``extra_headers``).
 
+    Requests to the same host are spaced by :data:`THROTTLE`.
+
     Raises ``requests.HTTPError`` on a 4xx/5xx status and ``ValueError`` on an
     empty body, like the legacy ``_http_get``.
     """
+    THROTTLE.wait(url)
     r = requests.get(url, headers={**UA_HEADERS, **(extra_headers or {})}, timeout=timeout)
     r.raise_for_status()
     if not r.content:
