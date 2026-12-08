@@ -43,6 +43,7 @@ from portfolio_analyzer.lookthrough.aggregate import (
 )
 from portfolio_analyzer.lookthrough.base import HttpGet
 from portfolio_analyzer.lookthrough.currency import exposure_from_holdings
+from portfolio_analyzer.lookthrough.facts_cache import CachedFacts
 from portfolio_analyzer.lookthrough.fetch import holdings_for_instrument
 from portfolio_analyzer.lookthrough.issuers import etfcompare
 from portfolio_analyzer.lookthrough.overlap import (
@@ -646,7 +647,11 @@ def infer_configuration(
         cache_file=_ticker_cache(config),
         diagnostics=diagnostics,
     )
-    return raw, complete_config(config, raw, resolver, diagnostics, facts=etfcompare.fund_facts)
+    lookthrough = config.model.lookthrough
+    facts = CachedFacts(
+        Path(lookthrough.holdings_dir) / "facts.json", lookthrough.cache_days, etfcompare.fund_facts
+    )
+    return raw, complete_config(config, raw, resolver, diagnostics, facts=facts)
 
 
 def _require_priced(
