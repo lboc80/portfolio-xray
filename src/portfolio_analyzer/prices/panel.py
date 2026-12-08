@@ -26,11 +26,17 @@ from portfolio_analyzer.prices.splice import (
 )
 
 __all__ = [
+    "WEEKS_PER_YEAR",
     "SeriesFetcher",
     "download_panel",
     "estimation_panel",
     "model_panel",
 ]
+
+WEEKS_PER_YEAR = 52
+"""Annualisation factor of weekly returns: a fixed convention, so that windows
+of different years annualise alike (a calendar year has 52 or 53 ISO weeks,
+52.18 on average)."""
 
 _ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 
@@ -259,9 +265,9 @@ def estimation_panel(
 
     When ``weekly=True`` (default), resamples to Friday closes (``W-FRI``),
     reducing spurious decorrelation between US and European markets due to time-zone
-    closing differences, and returns annual frequency 52. Otherwise returns the
+    closing differences, and returns annual frequency :data:`WEEKS_PER_YEAR`. Otherwise returns the
     daily panel unchanged with annual frequency 252.
     """
     if weekly:
-        return panel.resample("W-FRI").last().dropna(), 52
+        return panel.resample("W-FRI").last().dropna(), WEEKS_PER_YEAR
     return panel, 252

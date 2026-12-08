@@ -195,6 +195,24 @@ def test_pipeline_runs_with_no_configuration(
     assert sum(weights.values()) == pytest.approx(1.0, abs=1e-3)
 
 
+def test_a_fund_without_prices_is_named_not_reported_as_infeasible(
+    examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    scenario = reference_scenario()
+    config = AppConfig()
+    # the first listing OpenFIGI offers is the delisted Xetra one
+    entries = {
+        "IE00B4L5Y983": [{"ticker": "EUNL", "exchCode": "GY"}],
+        "IE00BKM4GZ66": [{"ticker": "EMIM", "exchCode": "GY"}],
+    }
+    install(monkeypatch, FakeOpenFigi(listings=entries))
+    with activate(scenario.yahoo, scenario.http), pytest.raises(ValueError) as caught:
+        run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
+    assert "no usable price history" in str(caught.value)
+    assert "EUNL.DE" in str(caught.value)
+
+
 def test_cli_analyze_without_config(
     listings: FakeOpenFigi, examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

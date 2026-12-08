@@ -316,6 +316,7 @@ def run_analysis(
         use_extension=model.proxy_extension,
         diagnostics=diagnostics,
     )
+    _require_priced(tickers, panel_10y, ticker_by_isin, diagnostics)
     weekly_10y, freq_10y = estimation_panel(panel_10y, weekly=model.weekly_covariance)
 
     stage("Building the full-history price panel")
@@ -633,6 +634,30 @@ def run_lookthrough(
         pairs=pairs,
         venn=venn_geometry(pairs),
         overlap=overlap_summary(rows),
+    )
+
+
+def _require_priced(
+    tickers: Sequence[str],
+    panel: pd.DataFrame,
+    ticker_by_isin: dict[str, str],
+    diagnostics: Diagnostics,
+) -> None:
+    """Fail clearly when a fund has no usable prices.
+
+    ``model_panel`` leaves such a fund out, but the bounds still cover it, so
+    the optimiser would report them infeasible without saying why."""
+    missing = [t for t in tickers if t not in panel.columns]
+    if not missing:
+        return
+    isin_of = {t: i for i, t in ticker_by_isin.items()}
+    for t in missing:
+        diagnostics.warn("fund_without_prices", f"{t}: no usable price history", ticker=t)
+    raise ValueError(
+        "no usable price history for: "
+        + ", ".join(f"{t} ({isin_of.get(t, '?')})" for t in missing)
+        + ". Set another listing in the configuration (ticker_alternatives) or a proxy,"
+        " or remove the fund from the portfolio file."
     )
 
 

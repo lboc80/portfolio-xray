@@ -14,9 +14,9 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-__all__ = ["RollingWindow", "rolling_metrics"]
+from portfolio_analyzer.prices.panel import WEEKS_PER_YEAR
 
-_WEEKS_PER_YEAR = 52
+__all__ = ["RollingWindow", "rolling_metrics"]
 
 
 @dataclass(frozen=True)
@@ -44,12 +44,12 @@ def rolling_metrics(
     rets = portfolio_value.resample("W-FRI").last().dropna().pct_change(fill_method=None).dropna()
     out: dict[int, RollingWindow | None] = {}
     for m in windows_months:
-        win = max(2, round(m * _WEEKS_PER_YEAR / 12))
+        win = max(2, round(m * WEEKS_PER_YEAR / 12))
         if len(rets) < win:
             out[m] = None
             continue
-        roll_mean = rets.rolling(win).mean() * _WEEKS_PER_YEAR
-        roll_vol = rets.rolling(win).std(ddof=1) * np.sqrt(_WEEKS_PER_YEAR)
+        roll_mean = rets.rolling(win).mean() * WEEKS_PER_YEAR
+        roll_vol = rets.rolling(win).std(ddof=1) * np.sqrt(WEEKS_PER_YEAR)
         roll_sharpe = (roll_mean - risk_free_rate) / roll_vol
 
         roll_mean_valid = roll_mean.dropna()
