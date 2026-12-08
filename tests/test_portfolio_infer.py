@@ -10,7 +10,8 @@ import pytest
 from click.testing import CliRunner
 
 from portfolio_analyzer.cli import main
-from portfolio_analyzer.config import AppConfig
+from portfolio_analyzer.config import AppConfig, load_config
+from portfolio_analyzer.config.draft import render_draft
 from portfolio_analyzer.config.models import InstrumentConfig
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.importers.registry import load_portfolio
@@ -233,3 +234,41 @@ def test_cli_analyze_without_config(
     assert result.exit_code == 0, result.output
     assert "Inferred from the portfolio file" in result.output
     assert "SWDA.MI" in result.output
+
+
+def test_check_shows_the_inference_and_stops(
+    listings: FakeOpenFigi, examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    install(monkeypatch, listings)
+    # no price source is faked: reaching the analysis would fail
+    result = CliRunner().invoke(
+        main, ["analyze", str(examples_dir / "example_portfolio.csv"), "--check"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "Inferred configuration" in result.output
+    assert "SWDA.MI" in result.output
+    assert "Left out of the analysis" in result.output  # the unconfigured bond
+    assert "Nothing was analysed" in result.output
+
+
+def test_draft_renders_a_config_that_loads_back(tmp_path: Path) -> None:
+    config = AppConfig(
+        portfolio={"unknown_isin": "warn"},
+        instruments={
+            WORLD: InstrumentConfig(
+                ticker="SWDA.MI", label='Fund: "A" #1', bounds=(0.1234567, 1.0), cash_like=True
+            )
+        },
+    )
+    diag = Diagnostics()
+    diag.warn("bond_not_configured", f"{BOND} (A bond) looks like a bond")
+    text = render_draft(config, {WORLD: "Fund A"}, diag, source="p.csv")
+    assert "# Fund A" in text and "Left out of the analysis" in text
+    out = tmp_path / "draft.yaml"
+    out.write_text(text, encoding="utf-8")
+    loaded = load_config(out).config
+    assert loaded.instruments[WORLD] == config.instruments[WORLD].model_copy(
+        update={"bounds": (0.123, 1.0)}
+    )
+    assert loaded.portfolio.unknown_isin == "warn"

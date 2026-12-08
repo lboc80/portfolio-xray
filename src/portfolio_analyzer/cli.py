@@ -22,8 +22,10 @@ from rich.table import Table
 
 from portfolio_analyzer import __version__
 from portfolio_analyzer.config import AppConfig, ConfigError, load_config
+from portfolio_analyzer.config.draft import left_out
+from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.importers import ExportParseError
-from portfolio_analyzer.pipeline import PortfolioAnalysis, run_analysis
+from portfolio_analyzer.pipeline import PortfolioAnalysis, infer_configuration, run_analysis
 from portfolio_analyzer.portfolio.aggregate import UnknownInstrumentError
 
 __all__ = ["main"]
@@ -83,12 +85,18 @@ def main() -> None:
     help="Also write the full results as JSON to this path.",
 )
 @click.option("--quiet", is_flag=True, help="No progress bar (plain log lines instead).")
+@click.option(
+    "--check",
+    is_flag=True,
+    help="Only show what is inferred from the portfolio file (and what is left out), then stop.",
+)
 def analyze(
     portfolio_csv: Path,
     config_path: Path | None,
     as_of_str: str | None,
     json_path: Path | None,
     quiet: bool,
+    check: bool,
 ) -> None:
     """Run every analysis on PORTFOLIO_CSV and print a summary."""
     console = Console()
@@ -105,6 +113,10 @@ def analyze(
 
     as_of = date.fromisoformat(as_of_str) if as_of_str else None
 
+    if check:
+        _check(console, config, portfolio_csv)
+        return
+
     try:
         analysis = _run_with_progress(console, config, portfolio_csv, as_of, quiet)
     except (UnknownInstrumentError, ExportParseError, ValueError) as exc:
@@ -118,6 +130,36 @@ def analyze(
         console.print(f"\n[dim]Full results written to {json_path}[/]")
 
     console.print("\n[dim italic]This is not financial advice -- see DISCLAIMER.md.[/]")
+
+
+def _check(console: Console, config: AppConfig, portfolio_csv: Path) -> None:
+    """Show the configuration inferred for the portfolio file, without analysing it."""
+    diagnostics = Diagnostics()
+    try:
+        raw, completed = infer_configuration(config, portfolio_csv, diagnostics)
+    except (ExportParseError, ValueError) as exc:
+        console.print(f"[bold red]Error:[/] {exc}")
+        raise SystemExit(1) from exc
+
+    table = Table(title="Inferred configuration")
+    table.add_column("ISIN")
+    table.add_column("Name")
+    table.add_column("Ticker")
+    table.add_column("Bounds", justify="right")
+    table.add_column("Cash-like")
+    names = {p.isin: p.name for p in raw.positions}
+    for isin, inst in completed.instruments.items():
+        bounds = f"{inst.bounds[0]:.1%}-{inst.bounds[1]:.1%}" if inst.bounds else "derived"
+        table.add_row(
+            isin, names.get(isin, ""), inst.ticker or "-", bounds, "yes" if inst.cash_like else ""
+        )
+    console.print(table)
+    skipped = left_out(diagnostics)
+    if skipped:
+        console.print("\n[yellow]Left out of the analysis:[/]")
+        for d in skipped:
+            console.print(f"  [yellow]-[/] {d.message}")
+    console.print("[dim]Nothing was analysed. Override any value in a YAML (--config).[/]")
 
 
 def _run_with_progress(

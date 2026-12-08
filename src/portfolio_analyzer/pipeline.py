@@ -273,14 +273,7 @@ def run_analysis(
             progress(label)
 
     stage("Importing portfolio")
-    raw = load_portfolio(portfolio_path, config)
-    resolver = IsinResolver(
-        config.sources.openfigi,
-        overrides_from_config(config),
-        cache_file=_ticker_cache(config),
-        diagnostics=diagnostics,
-    )
-    config = complete_config(config, raw, resolver, diagnostics, facts=etfcompare.fund_facts)
+    raw, config = infer_configuration(config, portfolio_path, diagnostics)
     portfolio = classify(raw, config, diagnostics)
     resolved_as_of = _resolve_as_of(as_of, portfolio)
 
@@ -635,6 +628,25 @@ def run_lookthrough(
         venn=venn_geometry(pairs),
         overlap=overlap_summary(rows),
     )
+
+
+def infer_configuration(
+    config: AppConfig, portfolio_path: str | Path, diagnostics: Diagnostics
+) -> tuple[Portfolio, AppConfig]:
+    """Read the portfolio and complete ``config`` with what its file implies.
+
+    Returns the raw portfolio and the configuration with an inferred entry for
+    every fund ``config`` does not describe (see
+    :func:`portfolio_analyzer.portfolio.infer.complete_config`).
+    """
+    raw = load_portfolio(portfolio_path, config)
+    resolver = IsinResolver(
+        config.sources.openfigi,
+        overrides_from_config(config),
+        cache_file=_ticker_cache(config),
+        diagnostics=diagnostics,
+    )
+    return raw, complete_config(config, raw, resolver, diagnostics, facts=etfcompare.fund_facts)
 
 
 def _require_priced(
