@@ -24,3 +24,54 @@ pdf:
   contents: CONTENTS
   page: Page {n}
   section: "{n}. {title}"
+
+charts:
+  fund_pie:
+    title: Capital by fund
+  montecarlo:
+    title: Monte Carlo {years} years — {method}
+    years: Years
+    value: Portfolio value (EUR)
+    initial: Initial capital
+    median: Median
+  risk:
+    title: Capital vs risk by asset — equity volatility {vol}
+    capital: "% capital"
+    risk: "% risk (PCTR)"
+    axis: Percentage
+  underwater:
+    title: Underwater plot — {label} (buy and hold)
+    axis: Drawdown (%)
+  currency:
+    title: Currency exposure
+    axis: "% of portfolio"
+  factors:
+    title: Exposure to the factors (controlled for the market)
+    axis: Factor beta (portfolio)
+  frontier:
+    title: Efficient frontier{period}
+    sharpe: Sharpe ratio
+    curve: Efficient frontier
+    current: Current portfolio
+    min_var: Min variance
+    max_sharpe: Max Sharpe
+    cml: Capital market line
+    risk_free: Risk-free ({rate})
+    x: Risk (annualised volatility)
+    y: Expected annual return
+  companies:
+    title: "Top {n} companies (look-through) — highlighted in gold: {group}"
+    axis: "% of the total portfolio"
+  breakdown:
+    others: Others
+  overlap:
+    matrix_title: "How much of the fund in the row\nis also in the fund in the column"
+    venn_title: "Overlaps between funds: how much of the two funds is the same thing"
+    pair: "{a} ∩ {b}: {share_a} of {a}, {share_b} of {b}"
+    partial: "[partial data]"
+    note: >-
+      Within each pair the area of the circles is proportional to the capital
+      invested and the intersection is the sum, company by company, of the
+      smaller of the two amounts (EUR in the lens). The scale changes from one
+      pair to the next. [partial data] = for at least one of the two funds only
+      the top holdings are known: the true overlap is larger.

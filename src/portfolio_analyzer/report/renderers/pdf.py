@@ -212,6 +212,7 @@ class PdfRenderer(Renderer):
         self.t = translator
         self._story: list[Flowable] = []
         self._section = 0
+        self._header_end = -1
         self._title = ""
         self.pages = 0
         """Page count of the file written."""
@@ -276,6 +277,7 @@ class PdfRenderer(Renderer):
         ]
         self._break()
         self._story.append(Paragraph(_text(title), STYLES["section"]))
+        self._header_end = len(self._story)
 
     def _break(self) -> None:
         """A page break, unless the page is already empty."""
@@ -350,7 +352,8 @@ class PdfRenderer(Renderer):
         scale = min(_width() / width, (A4[1] - 2 * MARGIN - 60) / height)
         buffer.seek(0)
         image = Image(buffer, width=width * scale, height=height * scale)
-        self._break()
+        if len(self._story) != self._header_end:  # right after the section title: same page
+            self._break()
         self._story.append(image)
         if block.caption:
             self._story += [Spacer(1, 4), Paragraph(_text(block.caption), STYLES["caption"])]

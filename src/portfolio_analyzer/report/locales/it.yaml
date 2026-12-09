@@ -93,3 +93,54 @@ pdf:
   contents: CONTENUTO
   page: Pagina {n}
   section: "{n}. {title}"
+
+charts:
+  fund_pie:
+    title: Ripartizione del capitale per fondo
+  montecarlo:
+    title: Monte Carlo {years} anni — {method}
+    years: Anni
+    value: Valore portafoglio (EUR)
+    initial: Capitale iniziale
+    median: Mediana
+  risk:
+    title: Capitale vs rischio per asset — volatilità equity {vol}
+    capital: "% capitale"
+    risk: "% rischio (PCTR)"
+    axis: Percentuale
+  underwater:
+    title: Underwater plot — {label} (buy and hold)
+    axis: Drawdown (%)
+  currency:
+    title: Esposizione valutaria
+    axis: "% portafoglio"
+  factors:
+    title: Esposizione ai fattori (controllata per il mercato)
+    axis: Beta fattoriale (portafoglio)
+  frontier:
+    title: Frontiera efficiente{period}
+    sharpe: Sharpe ratio
+    curve: Frontiera efficiente
+    current: Portafoglio attuale
+    min_var: Minima varianza
+    max_sharpe: Max Sharpe
+    cml: Capital market line
+    risk_free: Risk-free ({rate})
+    x: Rischio (volatilità annualizzata)
+    y: Rendimento atteso annualizzato
+  companies:
+    title: "Prime {n} aziende (look-through) — in oro: {group}"
+    axis: "% del portafoglio totale"
+  breakdown:
+    others: Altri
+  overlap:
+    matrix_title: "Quanta parte del fondo in riga\nsi trova anche nel fondo in colonna"
+    venn_title: "Sovrapposizioni tra fondi: quanto dei due fondi è la stessa cosa"
+    pair: "{a} ∩ {b}: {share_a} di {a}, {share_b} di {b}"
+    partial: "[dati parziali]"
+    note: >-
+      Dentro ogni coppia l'area dei cerchi è proporzionale al capitale
+      investito e l'intersezione è la somma, azienda per azienda, del minore
+      dei due importi (EUR nella lente). La scala cambia da una coppia
+      all'altra. [dati parziali] = per almeno uno dei due fondi si conoscono
+      solo le prime partecipazioni: la sovrapposizione vera è maggiore.

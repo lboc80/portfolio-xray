@@ -241,6 +241,9 @@ class PortfolioAnalysis:
     bond_effect: BondEffect
     drawdown_by_asset: pd.DataFrame
     drawdown_portfolio: PortfolioDrawdown
+    portfolio_value: pd.Series
+    """Buy-and-hold value of the fund sleeve over the full history (for the
+    underwater chart)."""
     rolling: dict[int, RollingWindow | None]
     currency_exposure: dict[str, float]
     currency_metrics: dict[str, float]
@@ -507,6 +510,7 @@ def run_analysis(
         bond_effect=bond_eff,
         drawdown_by_asset=per_asset_dd,
         drawdown_portfolio=port_dd,
+        portfolio_value=port_val,
         rolling=rolling,
         currency_exposure=exposure,
         currency_metrics=currency_metrics,
