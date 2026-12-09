@@ -144,3 +144,73 @@ charts:
       dei due importi (EUR nella lente). La scala cambia da una coppia
       all'altra. [dati parziali] = per almeno uno dei due fondi si conoscono
       solo le prime partecipazioni: la sovrapposizione vera è maggiore.
+
+rules:
+  enb_low: >-
+    Effective Number of Bets basso: {enb} su {n} asset. Driver principale del
+    rischio: {ticker} ({share} del rischio totale). La diversificazione è più
+    nominale che reale.
+  enb_ok: "Effective Number of Bets {enb}/{n}: diversificazione del rischio ragionevolmente reale."
+  bonds_contain_vol: >-
+    Il reddito fisso contiene la volatilità totale a {total} (la quota ETF da
+    sola {sleeve}): effetto diversificante concreto.
+  risk_amplifiers: >-
+    Posizioni che amplificano il rischio (contributo/peso >= {ratio}):
+    {tickers}. Pesano in rischio più di quanto pesino in capitale.
+  highlight_overweight: "{group} in sovrappeso: {equity} della parte azionaria{versus}"
+  highlight_in_line: >-
+    {group}: {equity} della parte azionaria ({portfolio} del totale) contro
+    {bench} del mercato globale: {position}
+  versus_market: " contro {bench} del mercato globale."
+  no_benchmark: "."
+  underweight: sottopeso rispetto al mercato.
+  in_line: in linea col mercato.
+  overlap_high: >-
+    Fondi in gran parte sovrapposti: nella coppia {pair} il {max} del fondo più
+    piccolo è già dentro l'altro. Il {multi} della parte azionaria arriva da
+    più di un fondo: è complessità che non compra diversificazione.
+  overlap_low: >-
+    Sovrapposizione massima tra fondi {max} ({pair}): i fondi comprano cose in
+    larga parte diverse.
+  usd_high: "Concentrazione valutaria USD: {usd} (rischio cambio EUR/USD non coperto)."
+  us_holdings_high: "Concentrazione geografica USA sui titoli: {us} del look-through azionario."
+  usd_contained: "Esposizione USD contenuta ({usd}): i satellite non-USD bilanciano il core globale."
+  drawdown_severe: >-
+    Max drawdown storico severo della quota ETF (monetario incluso): {dd} (dal
+    {start} al {end}). {window} Tollerabilità alle perdite da verificare.
+  drawdown_note: >-
+    Max drawdown storico della quota ETF dal {start} al {end}: {dd}. {window}
+    Lo scenario peggiore è separato: {worst}.
+  window_covers_2008: La finestra comprende la crisi del 2008.
+  window_misses_2008: La finestra non comprende la crisi del 2008, quindi un calo più profondo è possibile.
+  worst_scenario: "Scenario peggiore ({name}, {kind}): perdita stimata {pct} (EUR {eur})."
+  kind:
+    historical: storico
+    parametric: ipotetico
+  mean_historical: "Perdita media sugli scenari storici reali: {pct}."
+  stress_incomplete: "Stress test incompleto: {items} (perdite sottostimate)."
+  stress_missing: "{name} senza dati per {share} dei fondi"
+  mc_projection: >-
+    Proiezione a {years} anni (Monte Carlo multivariato): CAGR mediano {cagr};
+    fascia P5-P95 EUR {p5} -> EUR {p95}.
+  below_capital_likely: >-
+    Probabilità simulata non trascurabile di chiudere sotto il capitale
+    nominale a {years} anni: {p}; condizionata ai parametri, prima di imposte e
+    inflazione.
+  below_capital_note: >-
+    Probabilità simulata di chiudere sotto il capitale nominale a {years} anni:
+    {p}; condizionata ai parametri, prima di imposte e inflazione.
+  top_factor: "Fattore con esposizione più marcata: {name} (beta {beta})."
+  bl_views_inert: >-
+    View Black-Litterman quasi inerti ({views}): con Omega canonico i pesi BL
+    coincidono col prior per costruzione, quindi "BL conferma i pesi" qui non è
+    un'informazione.
+  sharpe_gap_note: "Sharpe attuale {current} vs max Sharpe vincolato {best} (gap {gap})."
+  sharpe_gap_large: >-
+    Gap di efficienza rilevante: lo Sharpe ottimo vincolato supera l'attuale di
+    {gap} punti.
+  lookthrough_approximate: >-
+    Concentrazioni e sovrapposizioni sono stime su dati parziali o proxy; le
+    quote N/D restano non attribuite.
+  no_strengths: La coerenza della struttura con l'orizzonte richiede una valutazione separata.
+  no_issues: Nessuna criticità rilevante emersa dai numeri.

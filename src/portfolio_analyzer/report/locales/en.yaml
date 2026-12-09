@@ -75,3 +75,74 @@ charts:
       smaller of the two amounts (EUR in the lens). The scale changes from one
       pair to the next. [partial data] = for at least one of the two funds only
       the top holdings are known: the true overlap is larger.
+
+rules:
+  enb_low: >-
+    Low effective number of bets: {enb} out of {n} assets. Main risk driver:
+    {ticker} ({share} of total risk). Diversification is more nominal than
+    real.
+  enb_ok: "Effective number of bets {enb}/{n}: risk diversification is reasonably real."
+  bonds_contain_vol: >-
+    Fixed income holds total volatility down to {total} (the fund sleeve alone:
+    {sleeve}): a concrete diversifying effect.
+  risk_amplifiers: >-
+    Positions that amplify risk (risk share / capital share >= {ratio}):
+    {tickers}. They weigh more in risk than they do in capital.
+  highlight_overweight: "{group} overweight: {equity} of the equity part{versus}"
+  highlight_in_line: >-
+    {group}: {equity} of the equity part ({portfolio} of the total) against
+    {bench} of the global market: {position}
+  versus_market: " against {bench} of the global market."
+  no_benchmark: "."
+  underweight: underweight against the market.
+  in_line: in line with the market.
+  overlap_high: >-
+    Funds largely overlap: in the pair {pair}, {max} of the smaller fund is
+    already inside the other. {multi} of the equity part comes from more than
+    one fund: complexity that does not buy diversification.
+  overlap_low: >-
+    Maximum overlap between funds {max} ({pair}): the funds buy largely
+    different things.
+  usd_high: "USD concentration: {usd} (EUR/USD currency risk is unhedged)."
+  us_holdings_high: "US geographic concentration in the holdings: {us} of the equity look-through."
+  usd_contained: "USD exposure is contained ({usd}): the non-USD satellites balance the global core."
+  drawdown_severe: >-
+    Severe historical max drawdown of the ETF sleeve (money market included):
+    {dd} (from {start} to {end}). {window} Tolerance to losses is to be
+    checked.
+  drawdown_note: >-
+    Historical max drawdown of the ETF sleeve from {start} to {end}: {dd}.
+    {window} The worst scenario is shown separately: {worst}.
+  window_covers_2008: The window includes the 2008 crisis.
+  window_misses_2008: The window does not include the 2008 crisis, so a deeper fall is possible.
+  worst_scenario: "Worst scenario ({name}, {kind}): estimated loss {pct} (EUR {eur})."
+  kind:
+    historical: historical
+    parametric: hypothetical
+  mean_historical: "Average loss across the real historical scenarios: {pct}."
+  stress_incomplete: "Incomplete stress test: {items} (losses are underestimated)."
+  stress_missing: "{name} has no data for {share} of the funds"
+  mc_projection: >-
+    {years}-year projection (multivariate Monte Carlo): median CAGR {cagr};
+    P5-P95 band EUR {p5} -> EUR {p95}.
+  below_capital_likely: >-
+    Non-negligible simulated probability of ending below the nominal capital
+    after {years} years: {p}; conditional on the parameters, before tax and
+    inflation.
+  below_capital_note: >-
+    Simulated probability of ending below the nominal capital after {years}
+    years: {p}; conditional on the parameters, before tax and inflation.
+  top_factor: "Factor with the strongest exposure: {name} (beta {beta})."
+  bl_views_inert: >-
+    Black-Litterman views nearly inert ({views}): with the canonical Omega the
+    BL weights coincide with the prior by construction, so "BL confirms the
+    weights" is not information here.
+  sharpe_gap_note: "Current Sharpe {current} vs constrained max Sharpe {best} (gap {gap})."
+  sharpe_gap_large: >-
+    Significant efficiency gap: the constrained optimal Sharpe exceeds the
+    current one by {gap} points.
+  lookthrough_approximate: >-
+    Concentrations and overlaps are estimates on partial or proxy data; the
+    N/A shares stay unattributed.
+  no_strengths: How well the structure fits the time horizon needs a separate assessment.
+  no_issues: No significant issue emerged from the numbers.
