@@ -140,7 +140,7 @@ class MarkdownRenderer(Renderer):
             [c.label for c in block.columns],
             [list(r.cells) for r in block.rows],
             [_ALIGN[c.align] for c in block.columns],
-            bold=[r.highlight for r in block.rows],
+            bold=[r.highlight or r.total for r in block.rows],
         )
         if block.note:
             self._body += ["", f"*{one_line(block.note)}*"]

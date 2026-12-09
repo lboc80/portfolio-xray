@@ -88,3 +88,8 @@ markdown:
   series: Serie {n}
   date: Data
   section: "{n}. {title}"
+
+pdf:
+  contents: CONTENUTO
+  page: Pagina {n}
+  section: "{n}. {title}"

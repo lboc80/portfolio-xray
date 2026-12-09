@@ -19,3 +19,8 @@ markdown:
   series: Series {n}
   date: Date
   section: "{n}. {title}"
+
+pdf:
+  contents: CONTENTS
+  page: Page {n}
+  section: "{n}. {title}"

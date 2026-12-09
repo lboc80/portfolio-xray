@@ -91,7 +91,9 @@ class Column:
 class Row:
     cells: tuple[str, ...]
     highlight: bool = False
-    """Set apart from the others (e.g. the total, or a fund of interest)."""
+    """Set apart from the others (e.g. a fund of interest)."""
+    total: bool = False
+    """A closing row (totals), in bold on a darker background."""
 
 
 @dataclass(frozen=True)
@@ -176,6 +178,7 @@ def table(
     rows: Iterable[Sequence[object]],
     *,
     highlight: Iterable[int] = (),
+    total: Iterable[int] = (),
     title: str | None = None,
     note: str | None = None,
 ) -> Table:
@@ -183,13 +186,14 @@ def table(
 
     ``columns`` are labels (left-aligned) or :class:`Column` objects;
     ``rows`` hold anything printable (shown with ``str``); ``highlight`` lists
-    the 0-based indices of the rows to set apart.
+    the 0-based indices of the rows to set apart, ``total`` those of the
+    closing rows.
     """
-    marked = set(highlight)
+    marked, closing = set(highlight), set(total)
     return Table(
         columns=tuple(c if isinstance(c, Column) else Column(c) for c in columns),
         rows=tuple(
-            Row(tuple(str(v) for v in values), highlight=i in marked)
+            Row(tuple(str(v) for v in values), highlight=i in marked, total=i in closing)
             for i, values in enumerate(rows)
         ),
         title=title,
