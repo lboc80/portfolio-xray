@@ -74,3 +74,17 @@ sectors:
   Real Estate: Immobiliare
   Utilities: Servizi pubblici
   n/a: n.d.
+
+markdown:
+  contents: Indice
+  charts_note: >-
+    Grafici: tabella con i dati (si incolla ovunque), diagramma Mermaid dove
+    possibile (GitHub, Obsidian, Notion, VS Code) e immagine PNG nella cartella
+    `{folder}/`.
+  chart_n: Grafico {n}
+  pie_title: Ripartizione
+  item: Voce
+  value: Valore
+  series: Serie {n}
+  date: Data
+  section: "{n}. {title}"

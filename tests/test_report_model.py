@@ -32,7 +32,7 @@ def sample_table() -> Table:
 
 
 def sample_chart(key: str = "allocation") -> Chart:
-    return Chart(key=key, title="Allocation", data=sample_table(), draw=no_figure)
+    return Chart(key=key, title="Allocation", draw=no_figure)
 
 
 def document(*sections: Section) -> Document:

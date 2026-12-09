@@ -5,9 +5,8 @@ renderer (``report/renderers``) turns it into a PDF, a Markdown file or
 anything else. Texts are final: already translated and already formatted, so a
 renderer only lays them out.
 
-A :class:`Chart` carries the numbers it shows (``data``, a :class:`Table`) as
-well as the function that draws it, so a format that cannot show a figure can
-still show the data.
+A :class:`Chart` is the function that draws a figure; a format that cannot
+embed images reads the numbers back from the figure.
 """
 
 from __future__ import annotations
@@ -119,10 +118,8 @@ class Chart:
     key: str
     """Stable identifier, also the file name of the image (``<key>.png``)."""
     title: str
-    data: Table
-    """What the figure shows, for formats that cannot show it."""
     draw: Callable[[], Figure]
-    """Builds the figure; called only by renderers that embed images."""
+    """Builds the figure (a fresh one on every call)."""
     caption: str | None = None
 
     def __post_init__(self) -> None:
@@ -139,6 +136,8 @@ class Section:
     """Stable identifier: what ``report.sections`` in the configuration names."""
     title: str
     blocks: tuple[Block, ...]
+    summary: str | None = None
+    """One line saying what the section covers (shown in the contents)."""
 
     def __post_init__(self) -> None:
         _check_key(self.key, "section")
@@ -152,6 +151,8 @@ class Document:
     disclaimer: str
     sections: tuple[Section, ...]
     subtitle: str | None = None
+    facts: tuple[str, ...] = ()
+    """Lines under the title: what was analysed (value, number of funds...)."""
 
     def __post_init__(self) -> None:
         if repeated := _repeated(s.key for s in self.sections):

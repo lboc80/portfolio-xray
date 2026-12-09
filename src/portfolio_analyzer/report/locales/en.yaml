@@ -5,3 +5,17 @@
 # names (lookthrough/normalize.py) are shown as they are.
 
 disclaimer: This is not financial advice -- see DISCLAIMER.md.
+
+markdown:
+  contents: Contents
+  charts_note: >-
+    Charts: a table with the data (paste it anywhere), a Mermaid diagram where
+    the kind allows it (GitHub, Obsidian, Notion, VS Code) and a PNG image in
+    the folder `{folder}/`.
+  chart_n: Chart {n}
+  pie_title: Breakdown
+  item: Item
+  value: Value
+  series: Series {n}
+  date: Date
+  section: "{n}. {title}"
