@@ -1,0 +1,7 @@
+# English labels of the report (the default language).
+#
+# Keys are dotted paths; `{name}` marks a value filled in at run time.
+# `countries` and `sectors` are absent here on purpose: the canonical English
+# names (lookthrough/normalize.py) are shown as they are.
+
+disclaimer: This is not financial advice -- see DISCLAIMER.md.

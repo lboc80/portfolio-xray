@@ -1,0 +1,76 @@
+# Italian labels of the report. Keys mirror en.yaml; `countries` and `sectors`
+# map the canonical English names (see lookthrough/normalize.py) to Italian.
+
+disclaimer: Questa non è una consulenza finanziaria -- vedi DISCLAIMER.md.
+
+countries:
+  Argentina: Argentina
+  Australia: Australia
+  Austria: Austria
+  Belgium: Belgio
+  Bermuda: Bermuda
+  Brazil: Brasile
+  Canada: Canada
+  Cayman Islands: Isole Cayman
+  Chile: Cile
+  China: Cina
+  Colombia: Colombia
+  Czech Republic: Rep. Ceca
+  Denmark: Danimarca
+  Egypt: Egitto
+  Finland: Finlandia
+  France: Francia
+  Germany: Germania
+  Greece: Grecia
+  Hong Kong: Hong Kong
+  Hungary: Ungheria
+  India: India
+  Indonesia: Indonesia
+  Ireland: Irlanda
+  Israel: Israele
+  Italy: Italia
+  Japan: Giappone
+  Jersey: Jersey
+  Kuwait: Kuwait
+  Luxembourg: Lussemburgo
+  Malaysia: Malesia
+  Mexico: Messico
+  Netherlands: Paesi Bassi
+  Netherlands Antilles: Antille Olandesi
+  New Zealand: Nuova Zelanda
+  Norway: Norvegia
+  Peru: Perù
+  Philippines: Filippine
+  Poland: Polonia
+  Portugal: Portogallo
+  Qatar: Qatar
+  Saudi Arabia: Arabia Saudita
+  Singapore: Singapore
+  South Africa: Sudafrica
+  South Korea: Corea del Sud
+  Spain: Spagna
+  Sweden: Svezia
+  Switzerland: Svizzera
+  Taiwan: Taiwan
+  Thailand: Thailandia
+  Turkey: Turchia
+  United Arab Emirates: Emirati Arabi Uniti
+  United Kingdom: Regno Unito
+  United States: Stati Uniti
+  Vietnam: Vietnam
+  n/a: n.d.
+
+sectors:
+  Communication Services: Comunicazioni
+  Consumer Discretionary: Beni voluttuari
+  Consumer Staples: Beni di prima necessità
+  Energy: Energia
+  Financials: Finanza
+  Funds (internal ETFs): Fondi (ETF interni)
+  Health Care: Sanità
+  Industrials: Industria
+  Information Technology: Tecnologia
+  Materials: Materiali
+  Real Estate: Immobiliare
+  Utilities: Servizi pubblici
+  n/a: n.d.
