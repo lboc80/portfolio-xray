@@ -214,3 +214,119 @@ rules:
     quote N/D restano non attribuite.
   no_strengths: La coerenza della struttura con l'orizzonte richiede una valutazione separata.
   no_issues: Nessuna criticità rilevante emersa dai numeri.
+
+common:
+  ticker: Ticker
+  current: Attuale
+  return: Rendimento
+  volatility: Volatilità
+  sharpe: Sharpe
+  total: Totale
+  scenario: Scenario
+  type: Tipo
+  name: Nome
+  na: n.d.
+
+sections:
+  black_litterman:
+    title: Black-Litterman
+    summary: pesi ottimi (MV vs BL) e reddito fisso
+    allocation_title: "Allocazione: attuale e ottimizzata"
+    mean_variance: Mean-Variance
+    black_litterman: Black-Litterman
+    net_of_tax: Mean-Variance al netto delle imposte
+    performance_title: Performance attesa (quota fondi unita al reddito fisso)
+    tax_note: >-
+      Imposte dovute sulle vendite implicite: EUR {tax}; si sposta il
+      {turnover} della quota. Rendimento e Sharpe sono lordi, il costo è
+      nell'obiettivo.
+    views_title: "View: da prior a posterior"
+    view: View
+    prior: Prior
+    posterior: Posterior
+    target: Obiettivo
+    shift: Spostamento
+    views_note: Una view che sposta l'asset di meno del 5% della distanza dall'obiettivo è quasi inerte (evidenziata).
+    methods: "Mean-Variance: {mv}. Black-Litterman: {bl}. Prior: {prior}."
+    fixed_income_title: Reddito fisso
+    maturity: Scadenza
+    value: Valore (EUR)
+    ytm: YTM
+    duration: Duration mod.
+  frontier:
+    title: Frontiera efficiente
+    summary: frontiera vincolata e scenari what-if
+    points_title: Dove cade il portafoglio
+    current: Portafoglio attuale
+    max_sharpe: Max Sharpe
+    min_vol: Minima volatilità
+    weights_title: Pesi nei punti ottimi
+    scenarios_title: Scenari what-if
+    delta_sharpe: Δ Sharpe
+    tax: Imposte (EUR)
+    note: Nota
+    scenarios_note: >-
+      Gli Sharpe sono al lordo delle imposte. Uno scenario fuori dai vincoli è
+      un confronto libero, non un'allocazione ammissibile.
+    out_of_bounds: "fuori dai vincoli: {tickers}"
+    skipped: saltato
+  risk:
+    title: Decomposizione del rischio
+    summary: chi contribuisce alla volatilità, drawdown, finestre mobili
+    contributions_title: Contributo di ogni posizione alla volatilità
+    capital: "% capitale"
+    standalone: Vol. singola
+    mctr: MCTR
+    risk: "% rischio"
+    ratio: Rischio / capitale
+    totals: >-
+      Volatilità della quota ETF {vol}; effective number of bets {enb}/{n};
+      diversification ratio {ratio}; con il reddito fisso {total}.
+    drawdown_title: Drawdown (buy and hold)
+    max_dd: Max drawdown
+    current_dd: Drawdown attuale
+    total_return: Rendimento totale
+    recovery: Recovery factor
+    portfolio: Quota ETF
+    rolling_title: Finestre mobili della quota ETF
+    window: Finestra
+    months: "{m} mesi"
+    return_last: Rend. (ultimo)
+    return_mean: Rend. (medio)
+    vol_last: Vol. (ultima)
+    vol_mean: Vol. (media)
+    sharpe_last: Sharpe (ultimo)
+    sharpe_mean: Sharpe (medio)
+    rolling_missing: "{m} mesi: storia insufficiente."
+  stress:
+    title: Stress test
+    summary: replay storici reali e scenari ipotetici
+    results_title: Risultati degli scenari
+    loss_pct: Perdita
+    loss_eur: Perdita (EUR)
+    after: Valore dopo (EUR)
+    replay_title: Rendimenti dei fondi negli scenari storici
+    replay_note: n.d. = il fondo non ha dati in quella finestra.
+    uncovered: "{name}: nessun dato per il {share} dei fondi ({tickers}): perdite sottostimate."
+    betas_title: Beta di mercato usati dagli scenari ipotetici
+    beta: Beta
+  monte_carlo:
+    title: Monte Carlo
+    summary: proiezioni simulate e rischio di coda
+    parameters: >-
+      {years} anni, {steps} passi all'anno, {n} simulazioni; capitale versato
+      (con i versamenti) EUR {capital}; ribilanciamento: {rebalancing}.
+    results_title: Valore finale del portafoglio (EUR)
+    cagr: CAGR mediano
+    cvar: CVaR 5%
+    below: P(sotto il capitale)
+    doubling: P(raddoppio)
+    method:
+      gbm: GBM (aggregato)
+      bootstrap: Bootstrap a blocchi
+      multivariate: Multivariato
+    rebalancing:
+      annual: annuale
+      semiannual: semestrale
+      none: nessuno
+    note: Simulato, condizionato ai parametri, nominale, prima di imposte e inflazione.

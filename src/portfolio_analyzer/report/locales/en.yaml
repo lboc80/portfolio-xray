@@ -146,3 +146,118 @@ rules:
     N/A shares stay unattributed.
   no_strengths: How well the structure fits the time horizon needs a separate assessment.
   no_issues: No significant issue emerged from the numbers.
+
+common:
+  ticker: Ticker
+  current: Current
+  return: Return
+  volatility: Volatility
+  sharpe: Sharpe
+  total: Total
+  scenario: Scenario
+  type: Type
+  name: Name
+  na: n/a
+
+sections:
+  black_litterman:
+    title: Black-Litterman
+    summary: optimal weights (MV vs BL) and fixed income
+    allocation_title: "Allocation: current vs optimised"
+    mean_variance: Mean-Variance
+    black_litterman: Black-Litterman
+    net_of_tax: Mean-Variance net of tax
+    performance_title: Expected performance (fund sleeve blended with fixed income)
+    tax_note: >-
+      Tax due on the implied sales: EUR {tax}; {turnover} of the sleeve moves.
+      Return and Sharpe are gross, the cost is in the objective.
+    views_title: "Views: prior to posterior"
+    view: View
+    prior: Prior
+    posterior: Posterior
+    target: Target
+    shift: Shift
+    views_note: A view that moves its asset by less than 5% of the distance to the target is nearly inert (highlighted).
+    methods: "Mean-Variance: {mv}. Black-Litterman: {bl}. Prior: {prior}."
+    fixed_income_title: Fixed income
+    maturity: Maturity
+    value: Value (EUR)
+    ytm: YTM
+    duration: Mod. duration
+  frontier:
+    title: Efficient frontier
+    summary: constrained frontier and what-if scenarios
+    points_title: Where the portfolio sits
+    current: Current portfolio
+    max_sharpe: Max Sharpe
+    min_vol: Min volatility
+    weights_title: Weights at the optimal points
+    scenarios_title: What-if scenarios
+    delta_sharpe: Δ Sharpe
+    tax: Tax (EUR)
+    note: Note
+    scenarios_note: >-
+      Sharpe ratios are gross of tax. A scenario outside the bounds is a free
+      comparison, not an admissible allocation.
+    out_of_bounds: "outside the bounds: {tickers}"
+    skipped: skipped
+  risk:
+    title: Risk decomposition
+    summary: who contributes to volatility, drawdown, rolling windows
+    contributions_title: Contribution of each position to volatility
+    capital: "% capital"
+    standalone: Standalone vol.
+    mctr: MCTR
+    risk: "% risk"
+    ratio: Risk / capital
+    totals: >-
+      ETF-sleeve volatility {vol}; effective number of bets {enb}/{n};
+      diversification ratio {ratio}; with fixed income {total}.
+    drawdown_title: Drawdown (buy and hold)
+    max_dd: Max drawdown
+    current_dd: Current drawdown
+    total_return: Total return
+    recovery: Recovery factor
+    portfolio: ETF sleeve
+    rolling_title: Rolling windows of the ETF sleeve
+    window: Window
+    months: "{m} months"
+    return_last: Return (last)
+    return_mean: Return (mean)
+    vol_last: Vol. (last)
+    vol_mean: Vol. (mean)
+    sharpe_last: Sharpe (last)
+    sharpe_mean: Sharpe (mean)
+    rolling_missing: "{m} months: not enough history."
+  stress:
+    title: Stress test
+    summary: real historical replays and hypothetical scenarios
+    results_title: Scenario results
+    loss_pct: Loss
+    loss_eur: Loss (EUR)
+    after: Value after (EUR)
+    replay_title: Fund returns in the historical scenarios
+    replay_note: n/a = the fund has no data in that window.
+    uncovered: "{name}: no data for {share} of the funds ({tickers}): losses are underestimated."
+    betas_title: Market betas used by the hypothetical scenarios
+    beta: Beta
+  monte_carlo:
+    title: Monte Carlo
+    summary: simulated projections and tail risk
+    parameters: >-
+      {years} years, {steps} steps a year, {n} simulations; capital paid in
+      (contributions included) EUR {capital}; rebalancing: {rebalancing}.
+    results_title: Final value of the portfolio (EUR)
+    cagr: Median CAGR
+    cvar: CVaR 5%
+    below: P(below capital)
+    doubling: P(doubling)
+    method:
+      gbm: GBM (aggregate)
+      bootstrap: Block bootstrap
+      multivariate: Multivariate
+    rebalancing:
+      annual: annual
+      semiannual: semiannual
+      none: none
+    note: Simulated, conditional on the parameters, nominal, before tax and inflation.
