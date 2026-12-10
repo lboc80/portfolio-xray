@@ -31,10 +31,21 @@ def test_analyze_command_runs_end_to_end(
                 str(scenario.as_of),
                 "--json",
                 str(json_out),
+                "--format",
+                "both",
+                "--out",
+                str(tmp_path / "out"),
+                "--language",
+                "it",
                 "--quiet",
             ],
         )
     assert result.exit_code == 0, result.output
+    stem = f"portfolio-analysis_{scenario.as_of.isoformat()}"
+    pdf, md = tmp_path / "out" / f"{stem}.pdf", tmp_path / "out" / f"{stem}.md"
+    assert pdf.read_bytes().startswith(b"%PDF")
+    assert "Conclusioni" in md.read_text(encoding="utf-8")
+    assert (tmp_path / "out" / f"{stem}_charts").is_dir()
     assert "Portfolio" in result.output
     assert "Mean-Variance" in result.output or "Allocation" in result.output
     assert "EUNL.DE" in result.output
@@ -62,3 +73,68 @@ def test_version() -> None:
     result = runner.invoke(main, ["--version"])
     assert result.exit_code == 0
     assert "portfolio-analyzer" in result.output
+
+
+def test_sections_choose_what_the_report_holds(
+    examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    scenario = reference_scenario()
+    with activate(scenario.yahoo, scenario.http):
+        result = CliRunner().invoke(
+            main,
+            [
+                "analyze",
+                str(examples_dir / "example_portfolio.csv"),
+                "--config",
+                str(examples_dir / "config.example.yaml"),
+                "--as-of",
+                str(scenario.as_of),
+                "--format",
+                "md",
+                "--sections",
+                "currency,6",
+                "--quiet",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    text = next(tmp_path.glob("portfolio-analysis_*.md")).read_text(encoding="utf-8")
+    assert "Currency exposure" in text and "Factor exposure" in text and "Conclusions" in text
+    assert "Stress test" not in text
+    assert not list(tmp_path.glob("*.pdf"))
+
+
+def test_an_unknown_section_fails_before_the_analysis(examples_dir: Path) -> None:
+    # no price source is faked: reaching the analysis would fail differently
+    result = CliRunner().invoke(
+        main,
+        ["analyze", str(examples_dir / "example_portfolio.csv"), "--sections", "nonsense"],
+    )
+    assert result.exit_code == 1
+    assert "unknown section" in result.output
+
+
+def test_holdings_writes_the_look_through_csv(
+    examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    scenario = reference_scenario()
+    with activate(scenario.yahoo, scenario.http):
+        result = CliRunner().invoke(
+            main,
+            [
+                "holdings",
+                str(examples_dir / "example_portfolio.csv"),
+                "--config",
+                str(examples_dir / "config.example.yaml"),
+                "--as-of",
+                str(scenario.as_of),
+                "--out",
+                str(tmp_path / "csv"),
+                "--quiet",
+            ],
+        )
+    assert result.exit_code == 0, result.output
+    (path,) = (tmp_path / "csv").glob("holdings_lookthrough_*.csv")
+    header = path.read_text(encoding="utf-8").splitlines()[0]
+    assert "Company" in header and "Weight_pct_portfolio" in header

@@ -1,9 +1,10 @@
 """Command-line interface (legacy ``main()``/Colab cell → a terminal command).
 
 ``portfolio-analyzer analyze PORTFOLIO.csv --config CONFIG.yaml`` runs every
-analysis (see ``pipeline.run_analysis``) and prints a rich terminal summary.
-There is no PDF report yet (that is the report layer, Phase 5); ``--json``
-dumps the same numbers as JSON for scripting.
+analysis (see ``pipeline.run_analysis``), prints a rich terminal summary and
+writes the report (``--format pdf|md|both|none``); ``--json`` dumps the same
+numbers as JSON for scripting. ``portfolio-analyzer holdings`` writes the
+look-through (what the funds hold, company by company) as a CSV.
 """
 
 from __future__ import annotations
@@ -25,8 +26,13 @@ from portfolio_analyzer.config import AppConfig, ConfigError, load_config
 from portfolio_analyzer.config.draft import left_out
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.importers import ExportParseError
+from portfolio_analyzer.lookthrough.aggregate import to_export_frame
 from portfolio_analyzer.pipeline import PortfolioAnalysis, infer_configuration, run_analysis
 from portfolio_analyzer.portfolio.aggregate import UnknownInstrumentError
+from portfolio_analyzer.report.build import build_document, select_sections
+from portfolio_analyzer.report.i18n import translator_for
+from portfolio_analyzer.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
+from portfolio_analyzer.report.renderers.pdf import PdfRenderer
 
 __all__ = ["main"]
 
@@ -86,6 +92,36 @@ def main() -> None:
 )
 @click.option("--quiet", is_flag=True, help="No progress bar (plain log lines instead).")
 @click.option(
+    "--format",
+    "report_format",
+    type=click.Choice(["pdf", "md", "both", "none"]),
+    default="pdf",
+    show_default=True,
+    help="Report to write ('none': the terminal summary only).",
+)
+@click.option(
+    "--out",
+    "out_dir",
+    default=Path("."),
+    show_default=True,
+    type=click.Path(file_okay=False, path_type=Path),
+    help="Folder for the report files (created if missing).",
+)
+@click.option(
+    "--sections",
+    default=None,
+    help=(
+        "Comma-separated sections to include, by name or number (default: all;"
+        " the conclusions are always included)."
+    ),
+)
+@click.option(
+    "--language",
+    type=click.Choice(["en", "it"]),
+    default=None,
+    help="Report language (default: the configuration's, else English).",
+)
+@click.option(
     "--check",
     is_flag=True,
     help="Only show what is inferred from the portfolio file (and what is left out), then stop.",
@@ -96,21 +132,16 @@ def analyze(
     as_of_str: str | None,
     json_path: Path | None,
     quiet: bool,
+    report_format: str,
+    out_dir: Path,
+    sections: str | None,
+    language: str | None,
     check: bool,
 ) -> None:
-    """Run every analysis on PORTFOLIO_CSV and print a summary."""
+    """Run every analysis on PORTFOLIO_CSV, print a summary and write the report."""
     console = Console()
-    config = AppConfig()
-    if config_path is not None:
-        try:
-            loaded = load_config(config_path)
-        except ConfigError as exc:
-            console.print(f"[bold red]Configuration error:[/] {exc}")
-            raise SystemExit(1) from exc
-        config = loaded.config
-        for d in loaded.diagnostics:
-            console.print(f"[dim]{d}[/]")
-
+    config = _load(console, config_path)
+    config = _report_overrides(console, config, sections, language)
     as_of = date.fromisoformat(as_of_str) if as_of_str else None
 
     if check:
@@ -129,7 +160,114 @@ def analyze(
         json_path.write_text(json.dumps(_to_jsonable(analysis), indent=2), encoding="utf-8")
         console.print(f"\n[dim]Full results written to {json_path}[/]")
 
+    if report_format != "none":
+        _write_report(console, analysis, config, report_format, out_dir)
+    if config.model.lookthrough.save_csv and analysis.lookthrough is not None:
+        _write_holdings(console, analysis, out_dir)
+
     console.print("\n[dim italic]This is not financial advice -- see DISCLAIMER.md.[/]")
+
+
+@main.command()
+@click.argument("portfolio_csv", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option(
+    "--config",
+    "config_path",
+    default=None,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="Optional YAML file overriding what is inferred from the portfolio.",
+)
+@click.option("--as-of", "as_of_str", default=None, help="Analysis date (YYYY-MM-DD).")
+@click.option(
+    "--out",
+    "out_dir",
+    default=Path("."),
+    show_default=True,
+    type=click.Path(file_okay=False, path_type=Path),
+    help="Folder for the CSV (created if missing).",
+)
+@click.option("--quiet", is_flag=True, help="No progress bar (plain log lines instead).")
+def holdings(
+    portfolio_csv: Path, config_path: Path | None, as_of_str: str | None, out_dir: Path, quiet: bool
+) -> None:
+    """Write what the funds of PORTFOLIO_CSV hold, company by company, as a CSV."""
+    console = Console()
+    config = _load(console, config_path)
+    as_of = date.fromisoformat(as_of_str) if as_of_str else None
+    try:
+        analysis = _run_with_progress(console, config, portfolio_csv, as_of, quiet)
+    except (UnknownInstrumentError, ExportParseError, ValueError) as exc:
+        console.print(f"[bold red]Error:[/] {exc}")
+        raise SystemExit(1) from exc
+    if analysis.lookthrough is None:
+        console.print("[bold red]No look-through available[/] (see the diagnostics below).")
+        for d in analysis.diagnostics:
+            console.print(f"  [yellow]-[/] {d.message}")
+        raise SystemExit(1)
+    _write_holdings(console, analysis, out_dir)
+
+
+def _load(console: Console, config_path: Path | None) -> AppConfig:
+    """The configuration file (or the defaults); exits with a message when it is invalid."""
+    if config_path is None:
+        return AppConfig()
+    try:
+        loaded = load_config(config_path)
+    except ConfigError as exc:
+        console.print(f"[bold red]Configuration error:[/] {exc}")
+        raise SystemExit(1) from exc
+    for d in loaded.diagnostics:
+        console.print(f"[dim]{d}[/]")
+    return loaded.config
+
+
+def _report_overrides(
+    console: Console, config: AppConfig, sections: str | None, language: str | None
+) -> AppConfig:
+    """``--sections`` and ``--language`` laid over the configuration's ``report``."""
+    update: dict[str, Any] = {}
+    if sections is not None:
+        update["sections"] = [x.strip() for x in sections.split(",") if x.strip()]
+    if language is not None:
+        update["language"] = language
+    report = config.report.model_copy(update=update)
+    try:
+        select_sections(report.sections)
+    except ValueError as exc:  # fail before the (long) analysis, not after it
+        console.print(f"[bold red]Error:[/] {exc}")
+        raise SystemExit(1) from exc
+    return config.model_copy(update={"report": report})
+
+
+def _write_report(
+    console: Console,
+    analysis: PortfolioAnalysis,
+    config: AppConfig,
+    report_format: str,
+    out_dir: Path,
+) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    translator = translator_for(config.report)
+    document = build_document(analysis, config, translator)
+    stem = f"portfolio-analysis_{analysis.as_of.isoformat()}"
+    if report_format in ("pdf", "both"):
+        path = out_dir / f"{stem}.pdf"
+        PdfRenderer(path, translator).render(document)
+        console.print(f"\n[green]Report:[/] {path}")
+    if report_format in ("md", "both"):
+        path = out_dir / f"{stem}.md"
+        MarkdownRenderer(path, translator, MarkdownOptions()).render(document)
+        console.print(f"\n[green]Report:[/] {path}")
+
+
+def _write_holdings(console: Console, analysis: PortfolioAnalysis, out_dir: Path) -> None:
+    lt = analysis.lookthrough
+    assert lt is not None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"holdings_lookthrough_{analysis.as_of.isoformat()}.csv"
+    frame = to_export_frame(lt.companies, lt.rows, analysis.total_value)
+    frame.to_csv(path, index=False)
+    console.print(f"\n[green]Look-through:[/] {path}")
 
 
 def _check(console: Console, config: AppConfig, portfolio_csv: Path) -> None:
