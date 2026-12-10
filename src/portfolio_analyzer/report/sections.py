@@ -12,19 +12,37 @@ import math
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+import pandas as pd
+
 from portfolio_analyzer.config.models import AppConfig
 from portfolio_analyzer.diagnostics import Diagnostics
+from portfolio_analyzer.lookthrough.aggregate import by_country, by_sector, match_group
 from portfolio_analyzer.models.blend import BlendResult
-from portfolio_analyzer.report import charts
+from portfolio_analyzer.report import charts, rules
 from portfolio_analyzer.report.i18n import Translator
-from portfolio_analyzer.report.model import Block, Callout, Column, Paragraph, Section, table
+from portfolio_analyzer.report.metrics import Metrics, from_analysis
+from portfolio_analyzer.report.model import (
+    Block,
+    Bullets,
+    Callout,
+    Column,
+    Heading,
+    Paragraph,
+    Preformatted,
+    Section,
+    table,
+)
 
 if TYPE_CHECKING:
-    from portfolio_analyzer.pipeline import PortfolioAnalysis
+    from portfolio_analyzer.pipeline import LookthroughSection, PortfolioAnalysis
 
 __all__ = [
     "black_litterman",
+    "concentration",
+    "conclusions",
+    "currency",
     "efficient_frontier",
+    "factors",
     "monte_carlo",
     "risk",
     "stress",
@@ -576,3 +594,334 @@ def monte_carlo(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Secti
             )
         )
     return _section("monte-carlo", t, blocks, i18n="monte_carlo")
+
+
+# -------------------------------------------------------------------- currency
+def currency(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
+    p = "sections.currency."
+    exposure = {k: v for k, v in a.currency_exposure.items() if abs(v) > 0.5}
+    ordered = sorted(exposure.items(), key=lambda kv: -kv[1])
+    mapped = sum(exposure.values())
+    rows = [[k, _num(v, 0), _pct(v / a.total_value)] for k, v in ordered]
+    rows.append([t("common.total"), _num(mapped, 0), _pct(mapped / a.total_value)])
+    metrics = a.currency_metrics
+    blocks: list[Block] = [
+        table(
+            [t(p + "currency"), _right(t("common.value_eur")), _right(t(p + "share"))],
+            rows,
+            total=[len(rows) - 1],
+            title=t(p + "table_title"),
+        ),
+        Paragraph(
+            t(
+                p + "reading",
+                usd=_pct(metrics.get("usd_pct")),
+                eur=_pct(metrics.get("eur_pct")),
+            )
+        ),
+        Callout(t(p + "note"), "info"),
+        charts.currency_bars(exposure, a.total_value, t),
+    ]
+    return _section("currency", t, blocks)
+
+
+# --------------------------------------------------------------------- factors
+def factors(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
+    p = "sections.factors."
+    betas = a.factor_beta
+    blocks: list[Block] = []
+    if not betas:
+        blocks.append(Callout(t(p + "none"), "warning"))
+        return _section("factors", t, blocks)
+    blocks.append(
+        table(
+            [t(p + "factor"), _right(t(p + "beta"))],
+            [[name, f"{beta:+.3f}"] for name, beta in betas.items()],
+            title=t(p + "table_title"),
+        )
+    )
+    dominant = max(betas, key=lambda k: abs(betas[k]))
+    blocks.append(Paragraph(t(p + "reading", factor=dominant, beta=f"{betas[dominant]:+.2f}")))
+    blocks.append(Callout(t(p + "note"), "info"))
+    blocks.append(charts.factor_bars(betas, t))
+    return _section("factors", t, blocks)
+
+
+# --------------------------------------------------------------- concentration
+def concentration(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
+    p = "sections.concentration."
+    blocks: list[Block] = [charts.fund_pie(a.values, t)]
+    lt = a.lookthrough
+    m = from_analysis(a, config)
+    blocks.append(
+        table(
+            [t(p + "indicator"), _right(t("common.value"))],
+            [
+                [t(p + "hhi_funds"), f"{m.hhi_funds:.4f}" if m.hhi_funds is not None else ""],
+                [
+                    t(p + "enb_funds"),
+                    t(p + "enb_of", enb=_num(m.enb_funds), n=len(a.tickers))
+                    if m.enb_funds is not None
+                    else "",
+                ],
+            ],
+            title=t(p + "funds_title"),
+        )
+    )
+    related = Diagnostics(
+        d for d in a.diagnostics if d.code.startswith(("holdings_", "lookthrough_"))
+    )
+    blocks += _callouts(related)
+    if lt is None:
+        blocks.append(Callout(t(p + "unavailable"), "warning"))
+        return _section("concentration", t, blocks)
+    blocks += _lookthrough_blocks(a, lt, m, config, t)
+    return _section("concentration", t, blocks)
+
+
+def _lookthrough_blocks(
+    a: PortfolioAnalysis,
+    lt: LookthroughSection,
+    m: Metrics,
+    config: AppConfig,
+    t: Translator,
+) -> list[Block]:
+    p = "sections.concentration."
+    cfg = config.model.lookthrough
+    c = lt.concentration
+    blocks: list[Block] = []
+
+    cov = lt.coverage
+    blocks.append(
+        table(
+            [
+                t("common.fund"),
+                _right(t("common.value_eur")),
+                t(p + "source"),
+                _right(t(p + "covered")),
+                _right(t(p + "holdings")),
+                t(p + "note"),
+            ],
+            [
+                [
+                    r["fund"],
+                    _num(float(r["value"]), 0),
+                    r["source"],
+                    _pct(float(r["covered"]), 0),
+                    int(r["count"]),
+                    r["note"],
+                ]
+                for r in cov.to_dict("records")
+            ],
+            title=t(p + "coverage_title"),
+            note=t(p + "coverage_note", covered=_pct(lt.coverage_summary.fraction, 0)),
+        )
+    )
+
+    group = cfg.highlight_group.name
+    rows: list[list[str]] = [
+        [t(p + "hhi_companies"), f"{c.hhi_companies:.4f}"],
+        [t(p + "enb_companies"), _num(c.effective_companies, 0)],
+        [t(p + "n_companies"), f"{c.n_companies:,}"],
+        *([t(p + "top_n", n=n), _pct(share)] for n, share in c.top_shares.items()),
+        [t(p + "group_portfolio", group=group), _pct(c.highlight_portfolio)],
+        [t(p + "group_equity", group=group), _pct(c.highlight_equity)],
+    ]
+    if c.highlight_benchmark is not None:
+        rows.append([t(p + "group_benchmark", group=group), _pct(c.highlight_benchmark)])
+    blocks.append(
+        table(
+            [t(p + "indicator"), _right(t("common.value"))],
+            rows,
+            title=t(p + "companies_title"),
+        )
+    )
+
+    companies = lt.companies
+    if len(companies):
+        top = companies.head(cfg.top_chart)
+        highlighted = [
+            name for name in top["company"] if match_group(name, cfg.highlight_group.patterns)
+        ]
+        blocks.append(
+            table(
+                [
+                    t(p + "company"),
+                    t(p + "country"),
+                    t(p + "sector"),
+                    _right(t("common.value_eur")),
+                    _right(t(p + "share")),
+                    t(p + "held_by"),
+                ],
+                [
+                    [
+                        r["company"],
+                        t.country(str(r["country"])),
+                        t.sector(str(r["sector"])),
+                        _num(float(r["value"]), 0),
+                        _pct(float(r["value"]) / a.total_value, 2),
+                        r["funds"],
+                    ]
+                    for r in top.to_dict("records")
+                ],
+                highlight=[i for i, name in enumerate(top["company"]) if name in highlighted],
+                title=t(p + "top_title", n=len(top)),
+                note=t(p + "top_note", group=group),
+            )
+        )
+        blocks.append(
+            charts.top_companies(companies, a.total_value, cfg.top_chart, highlighted, group, t)
+        )
+
+    equity = float(lt.rows["value_eur"].sum())
+    for key, label, series, translate in (
+        ("countries", "country", by_country(lt.rows), t.country),
+        ("sectors", "sector", by_sector(lt.rows), t.sector),
+    ):
+        title, axis = f"{key}_title", f"{key}_axis"
+        if not len(series) or not equity:
+            continue
+        raw = series / equity * 100
+        shares = pd.Series(raw.to_numpy(), index=[translate(str(n)) for n in raw.index])
+        shares = shares.groupby(level=0).sum()
+        blocks.append(
+            table(
+                [t(p + label), _right(t(p + "equity_share"))],
+                [
+                    [str(k), f"{v:.1f}%"]
+                    for k, v in shares.sort_values(ascending=False).head(15).items()
+                ],
+                title=t(p + title),
+            )
+        )
+        blocks.append(
+            charts.breakdown_bars(shares, 15, t(p + title), t(p + axis), t, key=f"breakdown-{key}")
+        )
+
+    if len(lt.pairs):
+        blocks += _overlap_blocks(a, lt, m, config, t)
+    return blocks
+
+
+def _overlap_blocks(
+    a: PortfolioAnalysis,
+    lt: LookthroughSection,
+    m: Metrics,
+    config: AppConfig,
+    t: Translator,
+) -> list[Block]:
+    p = "sections.concentration."
+    pairs = lt.pairs
+    blocks: list[Block] = [Heading(t(p + "overlap_heading"), 2)]
+    if lt.overlap is not None:
+        o = lt.overlap
+        blocks.append(
+            Paragraph(
+                t(
+                    p + "overlap_summary",
+                    n_multi=o.n_multi,
+                    n=o.n_companies,
+                    share=_pct(o.multi_share),
+                    double=_num(o.double_eur, 0),
+                )
+            )
+        )
+    blocks.append(
+        table(
+            [
+                t(p + "pair"),
+                _right(t(p + "shared_eur")),
+                _right(t(p + "share_a")),
+                _right(t(p + "share_b")),
+                _right(t(p + "common_companies")),
+            ],
+            [
+                [
+                    f"{str(r['fund_a']).split('.')[0]} / {str(r['fund_b']).split('.')[0]}",
+                    _num(float(r["shared_eur"]), 0),
+                    _pct(float(r["share_a"]), 0),
+                    _pct(float(r["share_b"]), 0),
+                    int(r["n_common"]),
+                ]
+                for r in pairs.to_dict("records")
+            ],
+            title=t(p + "pairs_title"),
+            note=t(p + "pairs_note"),
+        )
+    )
+    blocks.append(charts.overlap_matrix(pairs, t))
+    partial = tuple(str(f) for f in lt.coverage.loc[lt.coverage["covered"] < 0.999, "fund"])
+    blocks += charts.venn_pages(
+        pairs,
+        lt.venn,
+        charts.fund_colours(a.values),
+        t,
+        per_page=config.model.overlap.venn_per_page,
+        partial=partial,
+    )
+    return blocks
+
+
+# ----------------------------------------------------------------- conclusions
+def conclusions(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
+    p = "sections.conclusions."
+    m = from_analysis(a, config)
+    findings = rules.evaluate(m, config.model.thresholds, t)
+
+    def pct(v: float | None) -> str:
+        return t("common.na") if v is None else f"{v:.1%}"
+
+    def num(v: float | None) -> str:
+        return t("common.na") if v is None else f"{v:.2f}"
+
+    def eur(v: float | None) -> str:
+        return t("common.na") if v is None else f"EUR {v:,.0f}"
+
+    group = m.highlight_group
+    indicators: list[tuple[str, str] | str] = [
+        t(
+            p + "group_mv",
+            years=config.model.history_years,
+            rf=f"{config.model.risk_free_rate:.1%}",
+        ),
+        (t(p + "mv_return"), pct(m.mv_return)),
+        (t(p + "mv_vol"), pct(m.mv_vol)),
+        (t(p + "mv_sharpe"), num(m.mv_sharpe)),
+        t(p + "group_current"),
+        (t(p + "current_sharpe"), num(m.current_sharpe)),
+        (t(p + "total_vol"), pct(m.total_vol)),
+        (t(p + "sleeve_vol"), pct(m.sleeve_vol)),
+        t(p + "group_projection"),
+        (t(p + "mc_cagr", years=m.mc_horizon_years), pct(m.mc_cagr)),
+        (t(p + "mc_cvar5"), eur(m.mc_cvar5)),
+        (t(p + "max_dd", since=m.max_dd_from or "?"), pct(m.max_dd)),
+        t(p + "group_diversification"),
+        (t(p + "enb"), num(m.enb)),
+        (t(p + "usd"), pct(m.usd_share)),
+    ]
+    if group:
+        indicators += [
+            (t(p + "group_portfolio", group=group), pct(m.highlight_portfolio)),
+            (t(p + "group_equity", group=group), pct(m.highlight_equity)),
+            (t(p + "group_benchmark", group=group), pct(m.highlight_benchmark)),
+        ]
+    lines: list[str] = []
+    for item in indicators:
+        if isinstance(item, str):
+            lines += ["", item]
+        else:
+            lines.append(f"  {item[0]:<34}{item[1]:>14}")
+
+    blocks: list[Block] = [
+        Heading(t(p + "indicators"), 2),
+        Paragraph(t(p + "indicators_note")),
+        Preformatted("\n".join(lines).strip("\n")),
+        Heading(t(p + "strengths"), 2),
+        Bullets(tuple(f.text for f in findings.strengths)),
+        Heading(t(p + "issues"), 2),
+        Bullets(tuple(f.text for f in findings.issues) or (t("rules.no_issues"),)),
+        Heading(t(p + "notes"), 2),
+        Bullets(tuple(f.text for f in findings.notes)),
+        Callout(t(p + "footer"), "info"),
+    ]
+    return _section("conclusions", t, blocks)

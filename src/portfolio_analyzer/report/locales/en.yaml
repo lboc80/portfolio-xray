@@ -147,6 +147,11 @@ rules:
   no_strengths: How well the structure fits the time horizon needs a separate assessment.
   no_issues: No significant issue emerged from the numbers.
 
+document:
+  as_of: "Generated on {date}"
+  value: "Portfolio: EUR {value}"
+  positions: "{funds} funds, {bonds} bonds"
+
 common:
   ticker: Ticker
   current: Current
@@ -158,6 +163,9 @@ common:
   type: Type
   name: Name
   na: n/a
+  fund: Fund
+  value: Value
+  value_eur: Value (EUR)
 
 sections:
   black_litterman:
@@ -261,3 +269,107 @@ sections:
       semiannual: semiannual
       none: none
     note: Simulated, conditional on the parameters, nominal, before tax and inflation.
+  currency:
+    title: Currency exposure
+    summary: split by currency of the underlying assets
+    table_title: Exposure by currency
+    currency: Currency
+    share: "% of portfolio"
+    reading: "USD exposure {usd} (EUR/USD risk is unhedged); EUR exposure {eur} (home currency)."
+    note: >-
+      Static estimates on the composition of each index; the EM/OTHER shares
+      aggregate several currencies. Fixed income is counted in EUR.
+  factors:
+    title: Factor exposure
+    summary: portfolio betas to the main factors
+    none: No factor beta could be estimated (market proxy or history missing).
+    table_title: Portfolio beta by factor
+    factor: Factor
+    beta: Beta
+    reading: "Factor with the strongest beta: {factor} ({beta})."
+    note: >-
+      Betas are conditional on the market. A positive beta means the portfolio
+      moves with the factor, a negative one against it. The proxies are
+      US-centric: read the signs, not the absolute levels.
+  concentration:
+    title: Concentration and look-through
+    summary: holdings by company, country, sector; overlaps
+    indicator: Indicator
+    funds_title: Concentration between funds
+    hhi_funds: HHI (funds)
+    enb_funds: Effective number (funds)
+    enb_of: "{enb} out of {n} funds"
+    unavailable: >-
+      The look-through is not available (disabled, no equity fund, or the
+      itemised holdings cover too little of the equity).
+    coverage_title: Holdings data per fund
+    source: Source
+    covered: Itemised
+    holdings: Holdings
+    note: Note
+    coverage_note: "Share of the equity part itemised company by company: {covered}."
+    companies_title: Concentration between companies
+    hhi_companies: HHI (companies)
+    enb_companies: Effective number (companies)
+    n_companies: Companies
+    top_n: "Top {n} companies (% of portfolio)"
+    group_portfolio: "{group} (% of portfolio)"
+    group_equity: "{group} (% of equity)"
+    group_benchmark: "{group} in the benchmark"
+    company: Company
+    country: Country
+    sector: Sector
+    share: "% of portfolio"
+    held_by: Held by
+    equity_share: "% of equity"
+    top_title: Top {n} companies
+    top_note: "Highlighted: {group}."
+    countries_title: Equity by country
+    countries_axis: "% of the equity part"
+    sectors_title: Equity by sector
+    sectors_axis: "% of the equity part"
+    overlap_heading: Overlaps between funds
+    overlap_summary: >-
+      {n_multi} of {n} companies are held through more than one fund
+      ({share} of the equity part); the money beyond the largest single
+      holding is EUR {double}.
+    pairs_title: Pairs of funds with companies in common
+    pair: Pair
+    shared_eur: Shared (EUR)
+    share_a: "% of 1st"
+    share_b: "% of 2nd"
+    common_companies: Common companies
+    pairs_note: >-
+      Shared = sum, company by company, of the smaller of the two amounts;
+      the shares are against the whole fund.
+  conclusions:
+    title: Conclusions
+    summary: automatic reading of the results by rules
+    indicators: Main indicators
+    indicators_note: >-
+      Grouped by source: return and Sharpe come from different models and
+      horizons, they are not one coherent triplet.
+    group_mv: "— Mean-Variance optimisation (history {years}y, rf {rf}) —"
+    mv_return: Expected return MV
+    mv_vol: Volatility MV
+    mv_sharpe: Sharpe MV
+    group_current: "— Current sleeve (Sharpe: MV mu/cov; vol: full common history) —"
+    current_sharpe: Sharpe, current sleeve
+    total_vol: Total portfolio vol.
+    sleeve_vol: ETF sleeve vol.
+    group_projection: "— Projection / tail risk —"
+    mc_cagr: Median CAGR (MC {years}y)
+    mc_cvar5: CVaR 5% (MC, value)
+    max_dd: "Max drawdown, equity (since {since})"
+    group_diversification: "— Diversification / concentration —"
+    enb: Effective number of bets
+    usd: USD exposure
+    group_portfolio: "{group} (% of portfolio)"
+    group_equity: "{group} (% of equity)"
+    group_benchmark: "{group} in the benchmark"
+    strengths: Strengths
+    issues: Issues
+    notes: Observations
+    footer: >-
+      Interpretation thresholds are set in the configuration. Observations are
+      generated automatically from the numbers; they are not investment advice.

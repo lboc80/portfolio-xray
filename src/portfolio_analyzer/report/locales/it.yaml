@@ -215,6 +215,11 @@ rules:
   no_strengths: La coerenza della struttura con l'orizzonte richiede una valutazione separata.
   no_issues: Nessuna criticità rilevante emersa dai numeri.
 
+document:
+  as_of: "Generato il {date}"
+  value: "Portafoglio: EUR {value}"
+  positions: "{funds} fondi, {bonds} obbligazioni"
+
 common:
   ticker: Ticker
   current: Attuale
@@ -226,6 +231,9 @@ common:
   type: Tipo
   name: Nome
   na: n.d.
+  fund: Fondo
+  value: Valore
+  value_eur: Valore (EUR)
 
 sections:
   black_litterman:
@@ -330,3 +338,108 @@ sections:
       semiannual: semestrale
       none: nessuno
     note: Simulato, condizionato ai parametri, nominale, prima di imposte e inflazione.
+  currency:
+    title: Esposizione valutaria
+    summary: ripartizione per valuta delle attività sottostanti
+    table_title: Esposizione per valuta
+    currency: Valuta
+    share: "% del portafoglio"
+    reading: "Esposizione USD {usd} (rischio di cambio EUR/USD non coperto); esposizione EUR {eur} (valuta domestica)."
+    note: >-
+      Stime statiche sulla composizione di ciascun indice; le quote EM/ALTRO
+      aggregano più valute. Il reddito fisso è contato in EUR.
+  factors:
+    title: Esposizione fattoriale
+    summary: beta del portafoglio ai fattori principali
+    none: Nessun beta fattoriale stimabile (proxy di mercato o storia mancanti).
+    table_title: Beta del portafoglio per fattore
+    factor: Fattore
+    beta: Beta
+    reading: "Fattore con il beta più marcato: {factor} ({beta})."
+    note: >-
+      I beta sono condizionati al mercato. Un beta positivo indica che il
+      portafoglio si muove col fattore, uno negativo in senso contrario. I
+      proxy sono centrati sugli USA: leggere i segni, non i livelli assoluti.
+  concentration:
+    title: Concentrazione e look-through
+    summary: titoli per azienda, paese, settore; sovrapposizioni
+    indicator: Indicatore
+    funds_title: Concentrazione tra fondi
+    hhi_funds: HHI (fondi)
+    enb_funds: Numero effettivo (fondi)
+    enb_of: "{enb} su {n} fondi"
+    unavailable: >-
+      Il look-through non è disponibile (disattivato, nessun fondo azionario,
+      o le partecipazioni dettagliate coprono troppo poco della parte azionaria).
+    coverage_title: Dati sulle partecipazioni per fondo
+    source: Fonte
+    covered: Dettagliato
+    holdings: Titoli
+    note: Nota
+    coverage_note: "Quota della parte azionaria dettagliata titolo per titolo: {covered}."
+    companies_title: Concentrazione tra aziende
+    hhi_companies: HHI (aziende)
+    enb_companies: Numero effettivo (aziende)
+    n_companies: Aziende
+    top_n: "Prime {n} aziende (% del portafoglio)"
+    group_portfolio: "{group} (% del portafoglio)"
+    group_equity: "{group} (% della parte azionaria)"
+    group_benchmark: "{group} nel benchmark"
+    company: Azienda
+    country: Paese
+    sector: Settore
+    share: "% del portafoglio"
+    held_by: Detenuta da
+    equity_share: "% della parte azionaria"
+    top_title: Prime {n} aziende
+    top_note: "Evidenziate: {group}."
+    countries_title: Azioni per paese
+    countries_axis: "% della parte azionaria"
+    sectors_title: Azioni per settore
+    sectors_axis: "% della parte azionaria"
+    overlap_heading: Sovrapposizioni tra fondi
+    overlap_summary: >-
+      {n_multi} aziende su {n} sono detenute tramite più di un fondo ({share}
+      della parte azionaria); il denaro oltre la posizione singola maggiore è
+      EUR {double}.
+    pairs_title: Coppie di fondi con aziende in comune
+    pair: Coppia
+    shared_eur: In comune (EUR)
+    share_a: "% del 1°"
+    share_b: "% del 2°"
+    common_companies: Aziende in comune
+    pairs_note: >-
+      In comune = somma, azienda per azienda, del minore tra i due importi; le
+      quote sono rispetto all'intero fondo.
+  conclusions:
+    title: Conclusioni
+    summary: lettura automatica dei risultati a regole
+    indicators: Indicatori principali
+    indicators_note: >-
+      Raggruppati per fonte: rendimento e Sharpe vengono da modelli e orizzonti
+      diversi, non sono una tripletta coerente.
+    group_mv: "— Ottimizzazione Mean-Variance (storia {years}a, rf {rf}) —"
+    mv_return: Rendimento atteso MV
+    mv_vol: Volatilità MV
+    mv_sharpe: Sharpe MV
+    group_current: "— Sleeve attuale (Sharpe: mu/cov di MV; vol: storia piena comune) —"
+    current_sharpe: Sharpe sleeve attuale
+    total_vol: Vol. portafoglio totale
+    sleeve_vol: Vol. quota ETF
+    group_projection: "— Proiezione / rischio di coda —"
+    mc_cagr: CAGR mediano (MC {years}a)
+    mc_cvar5: CVaR 5% (MC, valore)
+    max_dd: "Max drawdown equity (dal {since})"
+    group_diversification: "— Diversificazione / concentrazione —"
+    enb: Numero effettivo di scommesse
+    usd: Esposizione USD
+    group_portfolio: "{group} (% del portafoglio)"
+    group_equity: "{group} (% della parte azionaria)"
+    group_benchmark: "{group} nel benchmark"
+    strengths: Punti di forza
+    issues: Criticità
+    notes: Osservazioni
+    footer: >-
+      Le soglie di interpretazione sono nella configurazione. Le osservazioni
+      sono generate automaticamente dai numeri; non sono una raccomandazione
+      di investimento.
