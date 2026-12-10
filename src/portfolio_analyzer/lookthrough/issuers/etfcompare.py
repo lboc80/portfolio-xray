@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
 
 import pandas as pd
 
@@ -60,7 +59,7 @@ def _is_equity(asset_class: object) -> bool:
     return not any(token in text for token in _NON_EQUITY)
 
 
-def parse_response(payload: Any, isin: str) -> Fetched:
+def parse_response(payload: object, isin: str) -> Fetched:
     """The holdings in an API answer, or :class:`SourceError` with the reason."""
     if not isinstance(payload, dict) or not payload.get("found"):
         raise SourceError(f"{isin}: fund not found")
@@ -129,7 +128,7 @@ class FundFacts:
     inception_date: str
 
 
-def parse_facts(payload: Any) -> FundFacts | None:
+def parse_facts(payload: object) -> FundFacts | None:
     """The fund facts in an API answer; ``None`` when the fund is unknown."""
     if not isinstance(payload, dict) or not payload.get("found"):
         return None

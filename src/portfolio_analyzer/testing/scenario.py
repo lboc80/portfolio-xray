@@ -1,9 +1,8 @@
 """The reference scenario: fakes configured exactly as the fixture was built.
 
-Both ``tests/tools/make_reference.py`` (which runs the legacy script) and the
-regression tests (which run the port) build their fakes from here, so the two
-sides see identical inputs, including the deliberate failure modes that route
-the code through its fallbacks:
+The regression tests build their fakes from here, so every run sees the
+same inputs as the reference fixture was built from, including the deliberate
+failure modes that route the code through its fallbacks:
 
 * justETF is down for the core world ETF and the sector ETF, so both come
   from Yahoo; the core's own Yahoo ticker is delisted and the alternative

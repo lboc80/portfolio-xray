@@ -10,6 +10,7 @@ diagnostics.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,7 +56,7 @@ def load_config(path: str | Path) -> LoadedConfig:
     return LoadedConfig(config=loaded.config, diagnostics=loaded.diagnostics, path=p)
 
 
-def load_config_dict(data: dict[str, Any]) -> LoadedConfig:
+def load_config_dict(data: Mapping[str, object]) -> LoadedConfig:
     """Build and validate a configuration from an already parsed mapping."""
     diagnostics = Diagnostics()
     data = _normalise_currency_maps(data, diagnostics)
@@ -77,12 +78,12 @@ def _format_validation_error(e: ValidationError) -> str:
     return "invalid configuration:\n  - " + "\n  - ".join(lines)
 
 
-def _normalise_currency_maps(data: dict[str, Any], diagnostics: Diagnostics) -> dict[str, Any]:
+def _normalise_currency_maps(data: Mapping[str, Any], diagnostics: Diagnostics) -> dict[str, Any]:
     """Rows that do not sum to one within 2 % are rescaled (legacy behaviour
     for external currency maps); non-positive rows are dropped."""
     instruments = data.get("instruments")
     if not isinstance(instruments, dict):
-        return data
+        return dict(data)
     out = dict(data)
     out["instruments"] = {}
     for isin, inst in instruments.items():

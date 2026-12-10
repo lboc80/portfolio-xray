@@ -1,8 +1,9 @@
 """Sanity checks on ``tests/fixtures/reference.json``.
 
-They do not re-run the legacy; they catch a broken or inconsistent dump early
-(weights that do not sum to one, percentiles out of order, metrics returned by
-the ``run_*`` sections that disagree with the intermediate objects).
+The fixture is frozen: the original script that produced it is gone. These
+checks catch a broken or inconsistent dump early (weights that do not sum
+to one, percentiles out of order, metrics returned by the ``run_*``
+sections that disagree with the intermediate objects).
 """
 
 from __future__ import annotations
@@ -17,19 +18,6 @@ APPROX = pytest.approx
 def frame(d: dict[str, Any]) -> list[dict[str, Any]]:
     """Rows of a serialised DataFrame as dicts."""
     return [dict(zip(d["columns"], row, strict=True)) for row in d["data"]]
-
-
-def test_fixture_matches_its_inputs(reference: dict[str, Any]) -> None:
-    """The fixture is stale if any input it was generated from changed."""
-    from tests.tools.make_reference import input_digests
-
-    current = input_digests()
-    recorded = {k: v for k, v in reference["meta"]["input_sha256"].items() if k in current}
-    assert recorded == current, (
-        "reference.json was generated from different inputs: regenerate it with "
-        "`python -m tests.tools.make_reference` only if the change is intended, "
-        "and explain the change in the commit message"
-    )
 
 
 def test_legacy_config_is_captured(reference: dict[str, Any]) -> None:

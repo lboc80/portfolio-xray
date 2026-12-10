@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from matplotlib import colormaps
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Circle
@@ -20,6 +21,9 @@ from matplotlib.patches import Circle
 from portfolio_analyzer.models.frontier import FrontierPoints, random_cloud
 from portfolio_analyzer.report.i18n import Translator
 from portfolio_analyzer.report.model import Chart
+
+Colour = tuple[float, float, float]
+"""An RGB colour, each channel in 0-1."""
 
 __all__ = [
     "breakdown_bars",
@@ -37,7 +41,7 @@ __all__ = [
 ]
 
 A4 = (8.27, 11.69)
-_TAB10 = colormaps["tab10"].colors  # type: ignore[attr-defined]
+_TAB10: list[Colour] = colormaps["tab10"].colors  # type: ignore[attr-defined]
 
 # Short codes for the countries that show up most in equity look-through.
 _COUNTRY_CODES = {
@@ -70,7 +74,7 @@ def _bare(ticker: str) -> str:
     return ticker.split(".")[0]
 
 
-def fund_colours(values: Mapping[str, float]) -> dict[str, Any]:
+def fund_colours(values: Mapping[str, float]) -> dict[str, Colour]:
     """One colour per fund, in decreasing order of value (shared by the pie and
     the Venn pages, so a fund keeps its colour)."""
     ranked = sorted(values, key=lambda f: -values[f])
@@ -473,9 +477,9 @@ def overlap_matrix(pairs: pd.DataFrame, t: Translator, *, key: str = "overlap-ma
 
 
 def _draw_pair(
-    ax: Any,
+    ax: Axes,
     row: Mapping[str, Any],
-    colours: Mapping[str, Any],
+    colours: Mapping[str, Colour],
     t: Translator,
     partial: Collection[str],
 ) -> None:
@@ -529,7 +533,7 @@ def _draw_pair(
 def venn_pages(
     pairs: pd.DataFrame,
     geometry: pd.DataFrame,
-    colours: Mapping[str, Any],
+    colours: Mapping[str, Colour],
     t: Translator,
     *,
     per_page: int = 8,

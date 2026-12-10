@@ -301,7 +301,7 @@ def _check(console: Console, config: AppConfig, portfolio_csv: Path) -> None:
 
 
 def _run_with_progress(
-    console: Console, config: Any, portfolio_csv: Path, as_of: date | None, quiet: bool
+    console: Console, config: AppConfig, portfolio_csv: Path, as_of: date | None, quiet: bool
 ) -> PortfolioAnalysis:
     if quiet:
 
@@ -462,7 +462,7 @@ def _render(console: Console, a: PortfolioAnalysis) -> None:
 
 
 # ------------------------------------------------------------------ JSON export
-def _to_jsonable(a: PortfolioAnalysis) -> dict[str, Any]:
+def _to_jsonable(a: PortfolioAnalysis) -> dict[str, object]:
     return {
         "as_of": a.as_of.isoformat(),
         "total_value": a.total_value,

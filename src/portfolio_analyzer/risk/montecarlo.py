@@ -15,7 +15,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Literal
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -68,7 +68,7 @@ class MonteCarloSummary:
 _PERCENTILES = (5, 10, 25, 50, 75, 90, 95)
 
 
-def complete_months(prices: pd.DataFrame | pd.Series, as_of: date) -> Any:
+def complete_months[P: (pd.DataFrame, pd.Series)](prices: P, as_of: date) -> P:
     """Drop the month still open at ``as_of``: a
     partial month must not count as a full monthly return.
 
@@ -141,8 +141,8 @@ def estimate_parameters(
                 months=months,
             )
         else:
-            mu_grezzo = (1 + r.mean()) ** 12 - 1
-            mu_use = max(mu_floor, min(mu_cap, mu_grezzo * mu_discount))
+            mu_raw = (1 + r.mean()) ** 12 - 1
+            mu_use = max(mu_floor, min(mu_cap, mu_raw * mu_discount))
         mu_asset[t] = float(mu_use)
         sig_asset[t] = sig_a
 
@@ -279,9 +279,9 @@ def simulate_bootstrap(
     if len(base) < block:
         raise ValueError(f"History too short for the bootstrap ({len(base)} months)")
 
-    n_blocchi = int(np.ceil(n / block))
+    n_blocks = int(np.ceil(n / block))
     max_start = len(base) - block
-    starts = rng.integers(0, max_start + 1, size=(n_sim, n_blocchi))
+    starts = rng.integers(0, max_start + 1, size=(n_sim, n_blocks))
     idx = (starts[:, :, None] + np.arange(block)[None, None, :]).reshape(n_sim, -1)[:, :n]
     seq = base[idx]  # (n_sim, n)
     fi_r = fi_step + rng.normal(0, fi_vol / np.sqrt(steps_per_year), size=(n_sim, n))

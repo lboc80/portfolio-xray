@@ -11,11 +11,13 @@ something this module does not recognise simply yields no data.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 import pandas as pd
+from matplotlib.figure import Figure
 
 from portfolio_analyzer.report.i18n import Translator
 
@@ -74,14 +76,14 @@ def one_line(text: object) -> str:
     return " ".join(str(text).split())
 
 
-def extract(fig: Any, t: Translator, max_line_points: int = 60) -> list[Extracted]:
+def extract(fig: Figure, t: Translator, max_line_points: int = 60) -> list[Extracted]:
     """The recognisable charts of ``fig``, one per axes.
 
     ``fig`` must have been drawn already (axis labels exist only then).
     """
     from matplotlib.patches import Wedge
 
-    suptitle = fig._suptitle.get_text() if getattr(fig, "_suptitle", None) else ""
+    suptitle = fig.get_suptitle()
     texts = [x.get_text() for x in fig.texts if x.get_text().strip()]
     found: list[Extracted] = []
     for ax in fig.axes:
@@ -100,15 +102,17 @@ def extract(fig: Any, t: Translator, max_line_points: int = 60) -> list[Extracte
             found.append(Extracted(title, bars))
             continue
         cloud = any(
-            len(c.get_offsets()) > 1000 for c in ax.collections if hasattr(c, "get_offsets")
+            len(np.asarray(c.get_offsets())) > 1000
+            for c in ax.collections
+            if hasattr(c, "get_offsets")
         )
-        lines = [ln for ln in ax.get_lines() if len(ln.get_xdata()) >= 10]
+        lines = [ln for ln in ax.get_lines() if len(np.asarray(ln.get_xdata())) >= 10]
         if lines and not cloud:
             found.append(Extracted(title, _lines(ax, lines, t, max_line_points)))
     return found
 
 
-def squeeze(y: Any, max_points: int) -> list[int]:
+def squeeze(y: Sequence[float] | np.ndarray, max_points: int) -> list[int]:
     """Indices to keep of a long series: the minimum and maximum of every
     interval, so peaks and troughs (the bottom of a drawdown) do not vanish."""
     n = len(y)

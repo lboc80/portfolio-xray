@@ -126,7 +126,7 @@ docker run --rm \
 - Overlap between funds is measured company by company, as the smaller of the
   two amounts held, so that it can be read as euro in common.
 
-A fuller description will live in `docs/METHOD.md`.
+The choices and their caveats are described in [docs/METHOD.md](docs/METHOD.md).
 
 ## Data sources and their terms
 

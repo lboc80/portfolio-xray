@@ -8,7 +8,7 @@ that describes the user's holdings has no default and must be configured.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 # --- expected returns (mean-variance and frontier)
 LONG_TERM_RETURN = 0.07
@@ -109,7 +109,7 @@ T_BELOW_CAPITAL_PROB = 0.20
 
 # --- stress test
 STRESS_MARKET_PROXY = "ACWI"
-STRESS_HISTORICAL: tuple[dict[str, Any], ...] = (
+STRESS_HISTORICAL: tuple[dict[str, str | float], ...] = (
     {
         "name": "Global financial crisis 2008",
         "start": "2007-10-09",

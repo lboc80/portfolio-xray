@@ -1,9 +1,9 @@
 """Deserialisers for the pandas objects embedded in ``tests/fixtures/reference.json``.
 
-``tests/tools/make_reference.py`` serialises every ``pandas.Series`` as
+The fixture stores every ``pandas.Series`` as
 ``{"index": [...], "values": [...]}`` and every ``pandas.DataFrame`` as
-``{"index": [...], "columns": [...], "data": [[...], ...]}`` (see
-``to_jsonable`` there). These helpers reverse that for regression tests.
+``{"index": [...], "columns": [...], "data": [[...], ...]}``. These helpers
+reverse that for regression tests.
 """
 
 from __future__ import annotations

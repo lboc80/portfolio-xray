@@ -18,10 +18,11 @@ Run these before sending a change; all three must pass:
 ```bash
 ruff format src tests && ruff check src tests
 mypy src
-pytest -m "not slow"
+pytest -m "not slow" --cov
 ```
 
-The full suite takes a few minutes.
+The full suite takes a few minutes. `--cov` also checks that line coverage stays
+at or above 80 %.
 
 ## Tests never use the network
 

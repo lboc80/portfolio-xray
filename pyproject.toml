@@ -42,6 +42,7 @@ dev = [
     "openpyxl>=3.1",
     "pytest>=8.0",
     "pytest-socket>=0.7",
+    "pytest-cov>=5.0",
     "pypdf>=4.0",
     "ruff>=0.5",
     "mypy>=1.10",
@@ -68,7 +69,6 @@ portfolio_analyzer = ["report/locales/*.yaml", "py.typed"]
 target-version = "py312"
 line-length = 100
 src = ["src", "tests"]
-extend-exclude = ["legacy"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "N"]
@@ -101,3 +101,12 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 addopts = "--disable-socket -q"
 markers = ["slow: end-to-end runs that take about a minute"]
+
+# ---------------------------------------------------------------- coverage
+[tool.coverage.run]
+source = ["portfolio_analyzer"]
+
+[tool.coverage.report]
+fail_under = 80
+skip_covered = true
+show_missing = true

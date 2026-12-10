@@ -85,7 +85,7 @@ class IsinResolver:
         diagnostics: Diagnostics | None = None,
         preferred_exchanges: Sequence[str] = DEFAULT_PREFERRED_EXCHANGES,
         environ: Mapping[str, str] | None = None,
-        post: Callable[..., Any] | None = None,
+        post: Callable[..., requests.Response] | None = None,
     ) -> None:
         self._config = config
         self._overrides: dict[str, str] = dict(overrides or {})

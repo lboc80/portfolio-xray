@@ -167,3 +167,25 @@ def test_factor_betas_matches_the_legacy(
     assert betas.keys() == expected.keys()
     for factor, value in expected.items():
         assert betas[factor] == pytest.approx(value, rel=1e-3)
+
+
+def test_assets_without_enough_data_get_beta_zero_and_a_diagnostic() -> None:
+    from portfolio_analyzer.diagnostics import Diagnostics
+
+    rng = np.random.default_rng(7)
+    index = pd.date_range("2020-01-03", periods=120, freq="W-FRI")
+    market = pd.Series(rng.normal(0.002, 0.02, 120), index=index)
+    factor = pd.Series(rng.normal(0.001, 0.015, 120), index=index)
+    asset = 1.2 * factor + 0.5 * market + pd.Series(rng.normal(0, 0.002, 120), index=index)
+    diagnostics = Diagnostics()
+    betas = factor_betas(
+        {"FULL": asset, "SHORT": asset.iloc[:10]},
+        {"F": factor},
+        market,
+        {"FULL": 0.5, "SHORT": 0.3, "MISSING": 0.1, "CASH": 0.1},
+        cash_like=["CASH"],
+        diagnostics=diagnostics,
+    )
+    assert betas["F"] == pytest.approx(0.5 * 1.2 / 1.0, abs=0.05)
+    assert diagnostics.codes() == ["factor_beta_excluded"]
+    assert diagnostics[0].context["excluded"] == ["SHORT", "MISSING"]
