@@ -112,8 +112,8 @@ def test_model_panel_cuts_years_and_ffill_no_bfill() -> None:
     # Crucial property: no bfill on whole panel (dates before T2 exists are dropped by dropna)
     p_full = model_panel(panel, years=None)
     assert p_full.index[0] == pd.Timestamp("2022-01-03")  # first weekday: weekends dropped
-    assert (p_full.index.dayofweek < 5).all()
-    assert len(p_full) == int((s2.index.dayofweek < 5).sum())
+    assert (p_full.index.day_of_week < 5).all()
+    assert len(p_full) == int((s2.index.day_of_week < 5).sum())
 
 
 def test_estimation_panel_resampling() -> None:

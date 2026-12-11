@@ -241,6 +241,11 @@ def test_check_shows_the_inference_and_stops(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     install(monkeypatch, listings)
+    # the fund-facts service is a hint, never a requirement: answer "unknown"
+    # instead of letting the test reach for the network
+    monkeypatch.setattr(
+        "portfolio_analyzer.lookthrough.issuers.etfcompare.fund_facts", lambda isin: None
+    )
     # no price source is faked: reaching the analysis would fail
     result = CliRunner().invoke(
         main, ["analyze", str(examples_dir / "example_portfolio.csv"), "--check"]

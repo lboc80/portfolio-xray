@@ -205,18 +205,18 @@ def by_company(rows: pd.DataFrame) -> pd.DataFrame:
         funds=("fund", lambda x: ", ".join(sorted({_bare(f) for f in x}))),
     )
     out = grouped.reset_index(drop=True)
-    return out.sort_values("value", ascending=False).reset_index(drop=True)
+    return out.sort_values("value", ascending=False, kind="stable").reset_index(drop=True)
 
 
 def by_country(rows: pd.DataFrame) -> pd.Series:
     """Value (EUR) per country, residual rows included, largest first."""
-    return rows.groupby("country")["value_eur"].sum().sort_values(ascending=False)
+    return rows.groupby("country")["value_eur"].sum().sort_values(ascending=False, kind="stable")
 
 
 def by_sector(rows: pd.DataFrame) -> pd.Series:
     """Value (EUR) per sector, residual rows included, largest first."""
     sectors = rows["sector"].replace({"": UNKNOWN})
-    return rows.groupby(sectors)["value_eur"].sum().sort_values(ascending=False)
+    return rows.groupby(sectors)["value_eur"].sum().sort_values(ascending=False, kind="stable")
 
 
 def match_group(name: object, patterns: Sequence[str]) -> bool:

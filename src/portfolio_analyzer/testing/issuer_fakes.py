@@ -197,7 +197,9 @@ def _xlsx_bytes(sheets: dict[str, list[list[Any]]]) -> bytes:
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
         for name, rows in sheets.items():
-            pd.DataFrame(rows).to_excel(writer, sheet_name=name, header=False, index=False)
+            width = max((len(r) for r in rows), default=0)
+            padded = [[*r, *([None] * (width - len(r)))] for r in rows]
+            pd.DataFrame(padded).to_excel(writer, sheet_name=name, header=False, index=False)
     return buf.getvalue()
 
 

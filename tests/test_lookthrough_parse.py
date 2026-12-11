@@ -55,7 +55,8 @@ def test_find_column_prefers_the_first_match_and_honours_exclusions() -> None:
 
 
 def _table(rows: list[list[object]]) -> pd.DataFrame:
-    return pd.DataFrame(rows)
+    width = max(len(r) for r in rows)
+    return pd.DataFrame([[*r, *([None] * (width - len(r)))] for r in rows])
 
 
 def test_english_table_with_preamble_and_cash_row() -> None:

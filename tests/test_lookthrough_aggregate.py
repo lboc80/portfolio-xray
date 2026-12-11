@@ -114,11 +114,36 @@ def test_by_company_matches_the_reference(
 ) -> None:
     ref = frame_of(reference["lookthrough"]["by_company"])
     assert len(companies) == len(ref)
-    assert companies["company"].tolist() == ref["Azienda"].tolist()
-    assert companies["country"].tolist() == [IT_TO_EN_COUNTRY.get(c, c) for c in ref["Paese"]]
-    assert companies["sector"].tolist() == [IT_TO_EN_SECTOR.get(s, s) for s in ref["Settore"]]
-    assert companies["value"].to_numpy() == pytest.approx(ref["Valore"].to_numpy(), rel=1e-9)
-    assert companies["funds"].tolist() == ref["ETF"].tolist()
+    # Companies with the same value tie: their relative order is not part of
+    # the contract (the reference was dumped with an unstable sort), so both
+    # sides are put in a canonical order before comparing.
+    ours = pd.DataFrame(
+        {
+            "company": companies["company"],
+            "country": companies["country"],
+            "sector": companies["sector"],
+            "value": companies["value"].round(6),
+            "funds": companies["funds"],
+        }
+    )
+    theirs = pd.DataFrame(
+        {
+            "company": ref["Azienda"],
+            "country": [IT_TO_EN_COUNTRY.get(c, c) for c in ref["Paese"]],
+            "sector": [IT_TO_EN_SECTOR.get(s, s) for s in ref["Settore"]],
+            "value": ref["Valore"].round(6),
+            "funds": ref["ETF"],
+        }
+    )
+    order = ["value", "company"]
+    ours = ours.sort_values(order, ascending=[False, True]).reset_index(drop=True)
+    theirs = theirs.sort_values(order, ascending=[False, True]).reset_index(drop=True)
+    assert ours["company"].tolist() == theirs["company"].tolist()
+    assert ours["country"].tolist() == theirs["country"].tolist()
+    assert ours["sector"].tolist() == theirs["sector"].tolist()
+    assert ours["funds"].tolist() == theirs["funds"].tolist()
+    assert ours["value"].to_numpy() == pytest.approx(theirs["value"].to_numpy(), rel=1e-9)
+    assert companies["value"].is_monotonic_decreasing
 
 
 def test_by_country_and_sector_match_the_reference(
