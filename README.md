@@ -66,6 +66,23 @@ coupons, loyalty premiums, inflation indexation and currency risk are not
 modelled, and the report says so for each bond concerned. Floating-rate and
 perpetual bonds are left out. A `bonds:` entry gives the exact terms.
 
+### What it can analyse
+
+It is built for **ETFs**. Prices come from justETF and Yahoo Finance, which
+cover what trades on an exchange; most mutual funds are not there, even though
+the fund company publishes their value every day. A mutual fund that does have
+prices is analysed, but usually without holdings for the look-through and, unless
+you configure `currency_exposure`, as if it were all in its quote currency.
+Bonds do not need a price history (see above).
+
+A fund with no usable price history (fewer than 30 daily prices, and no proxy
+with data) is **left out**, as is a line that cannot be identified. The report
+names each one with its value and weight, and every figure is about the rest.
+To include a fund, give it another `ticker:`, `ticker_alternatives:` or a
+`proxy:` under `instruments:`; with a proxy its figures are the index's, not
+the fund's. In a configuration of your own, a line that cannot be identified
+still stops the run unless you set `portfolio.unknown_isin: warn`.
+
 Try it with the bundled example (it downloads real prices and holdings):
 
 ```bash

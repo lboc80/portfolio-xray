@@ -33,7 +33,13 @@ from portfolio_analyzer.instruments.resolver import IsinResolver
 from portfolio_analyzer.lookthrough.issuers.etfcompare import FundFacts
 from portfolio_analyzer.portfolio.schema import Portfolio, Position
 
-__all__ = ["BOND_NOTES", "complete_config", "is_bond_like", "is_cash_like"]
+__all__ = [
+    "BOND_NOTES",
+    "complete_config",
+    "is_bond_like",
+    "is_cash_like",
+    "position_size",
+]
 
 #: Diagnostics about bonds modelled only approximately.
 BOND_NOTES = (
@@ -59,6 +65,11 @@ def is_bond_like(name: str) -> bool:
 def is_cash_like(name: str) -> bool:
     """The fund name says money market / overnight rate."""
     return _CASH_NAME.search(name) is not None
+
+
+def position_size(p: Position, total: float) -> dict[str, str]:
+    """How much a line weighs in the portfolio, ready for a diagnostic."""
+    return {"value": f"{p.value:,.0f}", "share": f"{p.value / total if total > 0 else 0.0:.1%}"}
 
 
 def complete_config(
@@ -94,19 +105,22 @@ def complete_config(
         ticker = tickers.get(p.isin)
         if ticker is None:
             if existing is None and (p.isin in resolver.bonds or is_bond_like(p.name)):
-                bond = _bond(p, resolver, as_of, diagnostics)
+                bond = _bond(p, portfolio.total_value, resolver, as_of, diagnostics)
                 if bond is None:
                     skipped = True
                 else:
                     new_bonds.append(bond)
                 continue
             if existing is None:
+                size = position_size(p, portfolio.total_value)
                 diagnostics.warn(
                     "instrument_unresolved",
-                    f"{p.isin} ({p.name}): no price ticker found, so it is left out; add it"
-                    " under `instruments:` with a `ticker:`",
+                    f"{p.isin} ({p.name}), EUR {size['value']} ({size['share']} of the"
+                    " portfolio): no price ticker found, so it is left out; add it under"
+                    " `instruments:` with a `ticker:`",
                     isin=p.isin,
                     name=p.name,
+                    **size,
                 )
                 skipped = True
             continue
@@ -161,7 +175,7 @@ def complete_config(
 
 
 def _bond(
-    p: Position, resolver: IsinResolver, as_of: date, diagnostics: Diagnostics
+    p: Position, total: float, resolver: IsinResolver, as_of: date, diagnostics: Diagnostics
 ) -> BondConfig | None:
     """The inferred entry for a bond line, with a note on what it approximates."""
     text = resolver.bonds.get(p.isin)
@@ -173,12 +187,15 @@ def _bond(
     description = None if text is None else parse_description(text, as_of)
     bond = None if description is None else infer_bond(p, description)
     if description is None or bond is None:
+        size = position_size(p, total)
         diagnostics.warn(
             "bond_not_configured",
-            f"{p.isin} ({p.name}) looks like a bond but its terms could not be established, so"
-            " it is left out; describe it under `bonds:` to include it",
+            f"{p.isin} ({p.name}), EUR {size['value']} ({size['share']} of the portfolio), looks"
+            " like a bond but its terms could not be established, so it is left out; describe"
+            " it under `bonds:` to include it",
             isin=p.isin,
             name=p.name,
+            **size,
         )
         return None
 

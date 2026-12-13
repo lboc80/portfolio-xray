@@ -447,6 +447,7 @@ def _to_jsonable(a: PortfolioAnalysis) -> dict[str, object]:
     return {
         "as_of": a.as_of.isoformat(),
         "total_value": a.total_value,
+        "left_out_value": a.left_out_value,
         "tickers": a.tickers,
         "values": a.values,
         "mean_variance": {

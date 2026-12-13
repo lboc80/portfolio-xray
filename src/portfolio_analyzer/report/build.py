@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from portfolio_analyzer.config.draft import left_out
 from portfolio_analyzer.config.models import AppConfig
 from portfolio_analyzer.report import sections
 from portfolio_analyzer.report.i18n import Translator, translator_for
-from portfolio_analyzer.report.model import Document, Section
+from portfolio_analyzer.report.model import Callout, Document, Section
 
 if TYPE_CHECKING:
     from portfolio_analyzer.pipeline import PortfolioAnalysis
@@ -67,11 +69,21 @@ def build_document(
     built = tuple(
         SECTIONS[key](analysis, config, t) for key in select_sections(config.report.sections)
     )
-    facts = (
+    facts: tuple[str, ...] = (
         t("document.as_of", date=analysis.as_of.strftime("%d/%m/%Y")),
         t("document.value", value=f"{analysis.total_value:,.2f}"),
         t("document.positions", funds=len(analysis.tickers), bonds=len(analysis.bond_values)),
     )
+    value = analysis.left_out_value
+    if value:
+        share = value / (analysis.total_value + value)
+        facts += (t("document.left_out", value=f"{value:,.0f}", share=f"{share:.1%}"),)
+    # Said up front, in whichever section comes first.
+    notes = left_out(analysis.diagnostics)
+    notes += [d for d in analysis.diagnostics if d.code == "bounds_recomputed"]
+    if notes:
+        callouts = tuple(Callout(t.diagnostic(d), "warning") for d in notes)
+        built = (replace(built[0], blocks=callouts + built[0].blocks), *built[1:])
     return Document(
         title=config.report.title,
         as_of=analysis.as_of,

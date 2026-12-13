@@ -219,6 +219,7 @@ document:
   as_of: "Generato il {date}"
   value: "Portafoglio: EUR {value}"
   positions: "{funds} fondi, {bonds} obbligazioni"
+  left_out: "Non analizzati: EUR {value} ({share} del portafoglio). Il valore qui sopra e tutti i numeri del report riguardano il resto."
 
 common:
   ticker: Ticker
@@ -236,12 +237,14 @@ common:
   value_eur: Valore (EUR)
 
 diagnostics:
-  bond_not_configured: "{isin} ({name}) sembra un'obbligazione ma non è stato possibile trovarne le condizioni, quindi è esclusa; descrivila sotto `bonds:` in un file YAML."
+  bounds_recomputed: "Senza i titoli esclusi i limiti configurati non si possono rispettare, quindi si usa il peso attuale +- {delta}."
+  fund_without_prices: "{isin} ({name}), EUR {value} ({share} del portafoglio): nessuno storico dei prezzi utilizzabile per {ticker}, quindi è esclusa. Per includerla indica sotto `instruments:` un altro `ticker:`, un `ticker_alternatives:` o un `proxy:`."
+  bond_not_configured: "{isin} ({name}), EUR {value} ({share} del portafoglio), sembra un'obbligazione ma non è stato possibile trovarne le condizioni, quindi è esclusa; descrivila sotto `bonds:` in un file YAML."
   bond_step_up_approximate: "{name} ({isin}): le cedole crescono nel tempo. È calcolata con il primo tasso, {coupon}%, senza premio fedeltà, quindi il rendimento è sottostimato."
   bond_inflation_approximate: "{name} ({isin}): indicizzata all'inflazione. È calcolata con la cedola reale, {coupon}%, senza inflazione."
   bond_variable_approximate: "{name} ({isin}): tasso variabile. È calcolata al {coupon}% fino alla scadenza."
   bond_foreign_currency: "{name} ({isin}): emessa in {currency}; il rischio di cambio non è conteggiato."
-  instrument_unresolved: "{isin} ({name}): nessun ticker per i prezzi, quindi è esclusa; aggiungila sotto `instruments:` con un `ticker:`."
+  instrument_unresolved: "{isin} ({name}), EUR {value} ({share} del portafoglio): nessun ticker per i prezzi, quindi è esclusa; aggiungila sotto `instruments:` con un `ticker:`."
   bl_view_shift_negligible: "Viste quasi inerti (spostamento < 5%): {views}."
   mv_fallback_min_volatility: "Max Sharpe non riuscito ({exception}). Si usa la minima volatilità."
   mv_on_constraints: "Soluzione sui limiti: {tickers}. Sono i limiti a decidere questi pesi."
@@ -296,6 +299,10 @@ web:
 sections:
   black_litterman:
     title: Black-Litterman
+    split: >-
+      Tra fondi e obbligazioni ci sono EUR {total}: i fondi sono EUR {funds} ({funds_share}) e le
+      obbligazioni EUR {bonds} ({bonds_share}). I pesi qui sotto riguardano solo
+      i fondi; le obbligazioni sono in «Reddito fisso».
     summary: pesi ottimi (MV vs BL) e reddito fisso
     allocation_title: "Allocazione: attuale e ottimizzata"
     mean_variance: Mean-Variance

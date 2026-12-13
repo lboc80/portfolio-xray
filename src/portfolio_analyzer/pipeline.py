@@ -24,7 +24,12 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from portfolio_analyzer.config.models import AppConfig, BondConfig, FrontierScenario
+from portfolio_analyzer.config.models import (
+    AppConfig,
+    BondConfig,
+    FrontierScenario,
+    InstrumentConfig,
+)
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.fixed_income.duration import modified_duration
 from portfolio_analyzer.fixed_income.settlement import settlement_date
@@ -75,7 +80,7 @@ from portfolio_analyzer.portfolio.aggregate import (
     fund_values,
     mark_to_market,
 )
-from portfolio_analyzer.portfolio.infer import complete_config
+from portfolio_analyzer.portfolio.infer import complete_config, position_size
 from portfolio_analyzer.portfolio.schema import Portfolio
 from portfolio_analyzer.portfolio.tax import position_gains, sale_tax, tax_rates
 from portfolio_analyzer.prices.base import Interval, Period
@@ -256,6 +261,13 @@ class PortfolioAnalysis:
     """``None`` when disabled, when no equity fund is left, or when the
     itemised holdings cover too little of the equity (see ``diagnostics``)."""
     diagnostics: Diagnostics = field(default_factory=Diagnostics)
+    left_out_value: float = 0.0
+    """Value of the positions that could not be analysed; ``total_value`` and
+    every figure are about the rest."""
+
+
+MIN_PRICES = 30
+"""Daily prices below which a fund cannot be analysed (about six weeks)."""
 
 
 # ------------------------------------------------------------------ entry point
@@ -300,8 +312,24 @@ def run_analysis(
 
     stage("Importing portfolio")
     raw, config = infer_configuration(config, portfolio_path, diagnostics)
+    resolved_as_of = _resolve_as_of(as_of, raw)
+
+    stage("Connecting to price sources")
+    isin_by_ticker, ticker_by_isin = _ticker_maps(config)
+    held = [p.isin for p in raw.positions if p.isin in config.instruments]
+    held_tickers = [ticker_by_isin[isin] for isin in held]
+    fetcher, to_eur = _build_sources(
+        config, held_tickers, isin_by_ticker, resolved_as_of, diagnostics
+    )
+    unpriced = [
+        isin
+        for isin in held
+        if not _has_prices(
+            fetcher, config.instruments[isin], ticker_by_isin[isin], config.model.proxy_extension
+        )
+    ]
+    raw, config, left_out_value = _leave_out(raw, config, unpriced, diagnostics)
     portfolio = classify(raw, config, diagnostics)
-    resolved_as_of = _resolve_as_of(as_of, portfolio)
 
     isin_by_ticker, ticker_by_isin = _ticker_maps(config)
     fund_values_isin = fund_values(portfolio)
@@ -317,8 +345,6 @@ def run_analysis(
     cash_like = {t for t, cfg in config.instruments.items() if cfg.cash_like}
     cash_like_tickers = {ticker_by_isin[i] for i in cash_like if i in ticker_by_isin}
 
-    stage("Connecting to price sources")
-    fetcher, to_eur = _build_sources(config, tickers, isin_by_ticker, resolved_as_of, diagnostics)
     proxies = {t: config.instruments[isin_by_ticker[t]].proxy for t in tickers}
     fallbacks = {t: config.instruments[isin_by_ticker[t]].proxy_fallback for t in tickers}
 
@@ -335,7 +361,6 @@ def run_analysis(
         use_extension=model.proxy_extension,
         diagnostics=diagnostics,
     )
-    _require_priced(tickers, panel_10y, ticker_by_isin, diagnostics)
     weekly_10y, freq_10y = estimation_panel(panel_10y, weekly=model.weekly_covariance)
 
     stage("Building the full-history price panel")
@@ -542,6 +567,7 @@ def run_analysis(
         frontier=frontier_section,
         lookthrough=lookthrough,
         diagnostics=diagnostics,
+        left_out_value=left_out_value,
     )
 
 
@@ -680,28 +706,104 @@ def infer_configuration(
     return raw, complete_config(config, raw, resolver, diagnostics, facts=facts)
 
 
-def _require_priced(
-    tickers: Sequence[str],
-    panel: pd.DataFrame,
-    ticker_by_isin: dict[str, str],
-    diagnostics: Diagnostics,
-) -> None:
-    """Fail clearly when a fund has no usable prices.
+def _has_prices(
+    fetcher: SeriesFetcher, instrument: InstrumentConfig, ticker: str, use_proxy: bool
+) -> bool:
+    """A fund can be analysed from its own prices or from those of its proxy."""
+    names: list[str | None] = [ticker]
+    if use_proxy and instrument.proxy:
+        names += [instrument.proxy, instrument.proxy_fallback]
+    for name in names:
+        if name is None:
+            continue
+        series = fetcher.get(name, period="max", interval="1d")
+        if series is not None and len(series) >= MIN_PRICES:
+            return True
+    return False
 
-    ``model_panel`` leaves such a fund out, but the bounds still cover it, so
-    the optimiser would report them infeasible without saying why."""
-    missing = [t for t in tickers if t not in panel.columns]
-    if not missing:
-        return
-    isin_of = {t: i for i, t in ticker_by_isin.items()}
-    for t in missing:
-        diagnostics.warn("fund_without_prices", f"{t}: no usable price history", ticker=t)
-    raise ValueError(
-        "no usable price history for: "
-        + ", ".join(f"{t} ({isin_of.get(t, '?')})" for t in missing)
-        + ". Set another listing in the configuration (ticker_alternatives) or a proxy,"
-        " or remove the fund from the portfolio file."
+
+def _leave_out(
+    portfolio: Portfolio, config: AppConfig, unpriced: Sequence[str], diagnostics: Diagnostics
+) -> tuple[Portfolio, AppConfig, float]:
+    """Drop the positions that cannot be analysed, so that the rest still is.
+
+    These are the funds without prices and, when the configuration tolerates
+    them (``portfolio.unknown_isin: warn``), the lines nothing describes.
+    Returns the portfolio and configuration without them, and their value:
+    it leaves the total too, rather than passing for cash.
+    """
+    for p in portfolio.positions:
+        if p.isin not in unpriced:
+            continue
+        ticker = config.instruments[p.isin].ticker
+        size = position_size(p, portfolio.total_value)
+        diagnostics.warn(
+            "fund_without_prices",
+            f"{p.isin} ({p.name}), EUR {size['value']} ({size['share']} of the portfolio):"
+            f" no usable price history for {ticker}, so it is left out; set another `ticker:`,"
+            " `ticker_alternatives:` or a `proxy:` under `instruments:` to include it",
+            isin=p.isin,
+            name=p.name,
+            ticker=ticker,
+            **size,
+        )
+    undescribed: set[str] = set()
+    if config.portfolio.unknown_isin == "warn":
+        described = set(config.instruments) | config.bond_isins
+        undescribed = {p.isin for p in portfolio.positions if p.isin not in described}
+    out = undescribed | set(unpriced)
+    if not out:
+        return portfolio, config, 0.0
+
+    left = [p for p in portfolio.positions if p.isin in out]
+    kept = tuple(p for p in portfolio.positions if p.isin not in out)
+    instruments = {i: c for i, c in config.instruments.items() if i not in out}
+    sleeve = {p.isin: p.value for p in kept if p.isin in instruments}
+    if not sleeve:
+        raise ValueError(
+            "no usable price history for any fund: "
+            + ", ".join(f"{p.name} ({p.isin})" for p in left)
+            + ". Set another listing in the configuration (ticker_alternatives) or a proxy."
+        )
+    config = config.model_copy(update={"instruments": instruments})
+    if unpriced:
+        config = _rebound(config, sleeve, diagnostics)
+    value = sum(p.value for p in left)
+    portfolio = portfolio.model_copy(
+        update={"positions": kept, "total_value": portfolio.total_value - value}
     )
+    return portfolio, config, value
+
+
+def _rebound(config: AppConfig, sleeve: dict[str, float], diagnostics: Diagnostics) -> AppConfig:
+    """Bounds that still make sense once funds have left the sleeve.
+
+    Inferred bounds are recomputed around the new weights. Configured ones are
+    kept unless no allocation can satisfy them any more.
+    """
+    around = derive_bounds(sleeve, config, mode="weight_pm")
+
+    def with_bounds(isins: set[str], current: AppConfig) -> AppConfig:
+        instruments = dict(current.instruments)
+        for isin in isins:
+            instruments[isin] = instruments[isin].model_copy(update={"bounds": around[isin]})
+        return current.model_copy(update={"instruments": instruments})
+
+    inferred = {str(d.context["isin"]) for d in diagnostics if d.code == "instrument_inferred"}
+    config = with_bounds(inferred & set(sleeve), config)
+    if config.model.bounds_mode != "fixed":
+        return config
+    bounds = derive_bounds(sleeve, config).values()
+    if sum(lo for lo, _ in bounds) <= 1.0 + 1e-9 and sum(hi for _, hi in bounds) >= 1.0 - 1e-9:
+        return config
+    delta = f"{config.model.bounds_delta:.0%}"
+    diagnostics.warn(
+        "bounds_recomputed",
+        "without the positions left out the configured bounds cannot be met, so the current"
+        f" weight +- {delta} is used instead",
+        delta=delta,
+    )
+    return with_bounds(set(sleeve), config)
 
 
 def _ticker_cache(config: AppConfig) -> Path:

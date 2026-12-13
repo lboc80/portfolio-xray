@@ -21,6 +21,8 @@ from portfolio_analyzer.pipeline import run_analysis
 from portfolio_analyzer.portfolio.aggregate import UnknownInstrumentError, classify
 from portfolio_analyzer.portfolio.infer import complete_config, is_bond_like, is_cash_like
 from portfolio_analyzer.portfolio.schema import Portfolio, Position
+from portfolio_analyzer.report.build import build_document
+from portfolio_analyzer.report.model import Callout
 from portfolio_analyzer.testing.fakes import FakeResponse, activate
 from portfolio_analyzer.testing.openfigi_fake import FakeOpenFigi, install
 from portfolio_analyzer.testing.scenario import reference_scenario
@@ -196,22 +198,73 @@ def test_pipeline_runs_with_no_configuration(
     assert sum(weights.values()) == pytest.approx(1.0, abs=1e-3)
 
 
-def test_a_fund_without_prices_is_named_not_reported_as_infeasible(
+CORE = "IE00B4L5Y983"
+
+
+def test_a_fund_without_prices_is_left_out_and_the_rest_analysed(
+    listings: FakeOpenFigi, examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    # the first listing OpenFIGI offers for the core fund is the delisted Xetra one
+    listings.listings[CORE] = [{"ticker": "EUNL", "exchCode": "GY"}]
+    install(monkeypatch, listings)
+    scenario = reference_scenario()
+    path = examples_dir / "example_portfolio.csv"
+    declared = load_portfolio(path, AppConfig())
+    core = declared.get(CORE)
+    assert core is not None
+    with activate(scenario.yahoo, scenario.http):
+        result = run_analysis(AppConfig(), path, as_of=scenario.as_of)
+
+    assert "EUNL.DE" not in result.tickers and len(result.tickers) > 1
+    assert result.left_out_value >= core.value
+    assert result.total_value == pytest.approx(declared.total_value - result.left_out_value)
+    note = next(d for d in result.diagnostics if d.code == "fund_without_prices")
+    assert note.context["isin"] == CORE
+    assert note.context["share"] == f"{core.value / declared.total_value:.1%}"
+    # the inferred bounds follow the new weights, so the optimiser can still run
+    assert sum(result.mean_variance.weights.values()) == pytest.approx(1.0, abs=1e-3)
+    assert not result.diagnostics.has("bounds_recomputed")
+
+    italian = AppConfig(report={"language": "it", "sections": ["risk"]})
+    document = build_document(result, italian)
+    assert any("Non analizzati" in line for line in document.facts)
+    notes = [b.text for b in document.sections[0].blocks if isinstance(b, Callout)]
+    assert any(CORE in text and "quindi è esclusa" in text for text in notes)
+
+
+def test_configured_bounds_are_replaced_only_when_they_cannot_be_met(
+    example_config: AppConfig, examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    instruments = {
+        isin: inst.model_copy(update={"bounds": (0.0, 0.1)})
+        for isin, inst in example_config.instruments.items()
+    }
+    instruments[CORE] = instruments[CORE].model_copy(
+        update={"ticker_alternatives": [], "proxy": None, "proxy_fallback": None}
+    )
+    config = example_config.model_copy(update={"instruments": instruments})
+    scenario = reference_scenario()
+    with activate(scenario.yahoo, scenario.http):
+        result = run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
+
+    assert result.diagnostics.has("fund_without_prices")
+    assert result.diagnostics.has("bounds_recomputed")
+    assert sum(result.mean_variance.weights.values()) == pytest.approx(1.0, abs=1e-3)
+
+
+def test_no_fund_with_prices_is_still_an_error(
     examples_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
     scenario = reference_scenario()
-    config = AppConfig()
-    # the first listing OpenFIGI offers is the delisted Xetra one
-    entries = {
-        "IE00B4L5Y983": [{"ticker": "EUNL", "exchCode": "GY"}],
-        "IE00BKM4GZ66": [{"ticker": "EMIM", "exchCode": "GY"}],
-    }
+    entries = {CORE: [{"ticker": "EUNL", "exchCode": "GY"}]}
     install(monkeypatch, FakeOpenFigi(listings=entries))
     with activate(scenario.yahoo, scenario.http), pytest.raises(ValueError) as caught:
-        run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
-    assert "no usable price history" in str(caught.value)
-    assert "EUNL.DE" in str(caught.value)
+        run_analysis(AppConfig(), examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
+    assert "no usable price history for any fund" in str(caught.value)
+    assert CORE in str(caught.value)
 
 
 def test_cli_analyze_without_config(

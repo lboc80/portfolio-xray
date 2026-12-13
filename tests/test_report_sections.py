@@ -13,7 +13,14 @@ from portfolio_analyzer.config import AppConfig
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.report import sections
 from portfolio_analyzer.report.i18n import Translator
-from portfolio_analyzer.report.model import Callout, Chart, Document, Section, Table
+from portfolio_analyzer.report.model import (
+    Callout,
+    Chart,
+    Document,
+    Paragraph,
+    Section,
+    Table,
+)
 from portfolio_analyzer.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
 from portfolio_analyzer.report.renderers.pdf import PdfRenderer
 from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
@@ -162,3 +169,16 @@ def test_a_diagnostic_without_a_translation_keeps_its_english_message() -> None:
         "plain English message",
         "kept as is when the context lacks a value",
     ]
+
+
+def test_the_first_section_opens_with_the_weight_of_funds_and_bonds(
+    analysis: Any,  # noqa: F811
+    example_config: AppConfig,
+) -> None:
+    bl = sections.black_litterman(analysis, example_config, Translator("en"))
+    split = next(b for b in bl.blocks if isinstance(b, Paragraph))
+    fixed = sum(b.market_value for b in analysis.bonds)
+    total = sum(analysis.values.values()) + fixed
+    assert bl.blocks.index(split) < next(i for i, b in enumerate(bl.blocks) if isinstance(b, Table))
+    assert f"come to EUR {total:,.0f}" in split.text
+    assert f"EUR {fixed:,.0f} ({fixed / total:.1%})" in split.text

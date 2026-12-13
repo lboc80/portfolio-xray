@@ -97,6 +97,20 @@ def black_litterman(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> S
     blocks: list[Block] = _callouts(t, mv.diagnostics, bl.diagnostics)
 
     sleeve = sum(a.values.values())
+    if a.bonds:
+        fixed = sum(b.market_value for b in a.bonds)
+        blocks.append(
+            Paragraph(
+                t(
+                    p + "split",
+                    total=f"{sleeve + fixed:,.0f}",
+                    funds=f"{sleeve:,.0f}",
+                    funds_share=_pct(sleeve / (sleeve + fixed)),
+                    bonds=f"{fixed:,.0f}",
+                    bonds_share=_pct(fixed / (sleeve + fixed)),
+                )
+            )
+        )
     rows = [
         [
             ticker,

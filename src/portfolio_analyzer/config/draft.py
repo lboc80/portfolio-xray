@@ -17,7 +17,7 @@ from portfolio_analyzer.diagnostics import Diagnostic, Diagnostics
 
 __all__ = ["left_out", "render_draft"]
 
-_LEFT_OUT = ("bond_not_configured", "instrument_unresolved")
+_LEFT_OUT = ("bond_not_configured", "instrument_unresolved", "fund_without_prices")
 _DECIMALS = 3
 
 

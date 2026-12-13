@@ -151,6 +151,7 @@ document:
   as_of: "Generated on {date}"
   value: "Portfolio: EUR {value}"
   positions: "{funds} funds, {bonds} bonds"
+  left_out: "Not analysed: EUR {value} ({share} of the portfolio). The value above and every figure here are about the rest."
 
 common:
   ticker: Ticker
@@ -168,12 +169,14 @@ common:
   value_eur: Value (EUR)
 
 diagnostics:
-  bond_not_configured: "{isin} ({name}) looks like a bond but its terms could not be established, so it is left out; describe it under `bonds:` in a YAML file."
+  bounds_recomputed: "Without the positions left out the configured bounds cannot be met, so the current weight +- {delta} is used instead."
+  fund_without_prices: "{isin} ({name}), EUR {value} ({share} of the portfolio): no usable price history for {ticker}, so it is left out. To include it, set another `ticker:`, `ticker_alternatives:` or a `proxy:` under `instruments:`."
+  bond_not_configured: "{isin} ({name}), EUR {value} ({share} of the portfolio), looks like a bond but its terms could not be established, so it is left out; describe it under `bonds:` in a YAML file."
   bond_step_up_approximate: "{name} ({isin}): the coupon rises over time. It is modelled at the first rate, {coupon}%, without the loyalty premium, so its yield is understated."
   bond_inflation_approximate: "{name} ({isin}): inflation-linked. It is modelled on its real coupon, {coupon}%, without inflation."
   bond_variable_approximate: "{name} ({isin}): variable rate. It is modelled at {coupon}% until maturity."
   bond_foreign_currency: "{name} ({isin}): issued in {currency}; its currency risk is not counted."
-  instrument_unresolved: "{isin} ({name}): no price ticker found, so it is left out; add it under `instruments:` with a `ticker:`."
+  instrument_unresolved: "{isin} ({name}), EUR {value} ({share} of the portfolio): no price ticker found, so it is left out; add it under `instruments:` with a `ticker:`."
   bl_view_shift_negligible: "Views nearly inert (shift < 5%): {views}."
   mv_fallback_min_volatility: "Max Sharpe failed ({exception}). Falling back to minimum volatility."
   mv_on_constraints: "Solution on the bounds: {tickers}. The bounds decide these weights."
@@ -228,6 +231,10 @@ web:
 sections:
   black_litterman:
     title: Black-Litterman
+    split: >-
+      Funds and bonds come to EUR {total}: funds are EUR {funds} ({funds_share}) and bonds
+      EUR {bonds} ({bonds_share}). The weights below cover the funds only; the
+      bonds are listed under Fixed income.
     summary: optimal weights (MV vs BL) and fixed income
     allocation_title: "Allocation: current vs optimised"
     mean_variance: Mean-Variance
