@@ -11,6 +11,10 @@ ticker is a resolved attribute. :class:`IsinResolver` answers in this order:
    OpenFIGI exchange code into the Yahoo suffix with
    :mod:`portfolio_analyzer.instruments.exchanges`.
 
+A bond has no price ticker: its OpenFIGI description (issuer, coupon,
+maturity) is kept in :attr:`IsinResolver.bonds` instead, and cached with the
+tickers.
+
 The optional OpenFIGI API key is read from the environment variable named by
 ``sources.openfigi.api_key_env``; it is sent as a request header and never
 stored, logged or written to disk. Problems are recorded in a
@@ -23,6 +27,7 @@ import json
 import os
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +36,7 @@ import requests
 from portfolio_analyzer.config.models import AppConfig, OpenFigiConfig
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.instruments import exchanges
+from portfolio_analyzer.instruments.bonds import has_bond_shape
 
 __all__ = [
     "API_KEY_HEADER",
@@ -49,6 +55,10 @@ REQUEST_TIMEOUT_SECONDS = 30
 MAX_JOBS_WITHOUT_KEY = 10
 #: ... and this many with one.
 MAX_JOBS_WITH_KEY = 100
+#: OpenFIGI market sectors whose entries may describe a bond.
+_BOND_SECTORS = {"Govt", "Corp", "Muni", "Mtge"}
+#: Marks a cached value as a bond description rather than a ticker.
+_BOND_PREFIX = "bond:"
 #: Exchange codes in order of preference when an ISIN is listed on several.
 DEFAULT_PREFERRED_EXCHANGES: tuple[str, ...] = (
     "IM",
@@ -101,6 +111,8 @@ class IsinResolver:
         self._post = post
         self._cache: dict[str, str] = {}
         self._cache_loaded = False
+        self.bonds: dict[str, str] = {}
+        """ISIN → OpenFIGI description of the ISINs found to be bonds."""
 
     # ---------------------------------------------------------------- public
     @property
@@ -126,6 +138,10 @@ class IsinResolver:
                 result[isin] = override
                 continue
             cached = self._load_cache().get(isin)
+            if cached is not None and cached.startswith(_BOND_PREFIX):
+                self.bonds[isin] = cached.removeprefix(_BOND_PREFIX)
+                result[isin] = None
+                continue
             if cached is not None:
                 result[isin] = cached
                 continue
@@ -149,19 +165,50 @@ class IsinResolver:
                 answers = self._query(chunk, api_key)
                 result.update(answers)
                 resolved.update({k: v for k, v in answers.items() if v is not None})
+                resolved.update({k: _BOND_PREFIX + self.bonds[k] for k in chunk if k in self.bonds})
             if resolved:
                 self._store(resolved)
         return result
 
+    def search_government_bonds(self, issuer: str, first: date, last: date) -> list[str]:
+        """Descriptions of ``issuer``'s government bonds maturing in the window."""
+        if not self._config.enabled:
+            return []
+        job = {
+            "idType": "BASE_TICKER",
+            "idValue": issuer,
+            "securityType2": "Govt",
+            "maturity": [first.isoformat(), last.isoformat()],
+        }
+        api_key = self._environ.get(self._config.api_key_env) or None
+        payload = self._post_jobs([job], api_key, [])
+        if payload is None or not isinstance(payload[0], dict):
+            return []
+        entries = payload[0].get("data") or []
+        return sorted({str(e["ticker"]) for e in entries if isinstance(e, dict) and "ticker" in e})
+
+    def remember_bond(self, isin: str, description: str) -> None:
+        """Record a bond found by other means than its ISIN."""
+        self.bonds[isin] = description
+        self._store({isin: _BOND_PREFIX + description})
+
     # --------------------------------------------------------------- OpenFIGI
     def _query(self, isins: Sequence[str], api_key: str | None) -> dict[str, str | None]:
         """One mapping request for at most a batch of ISINs."""
+        jobs = [{"idType": "ID_ISIN", "idValue": isin} for isin in isins]
+        payload = self._post_jobs(jobs, api_key, isins)
+        if payload is None:
+            return dict.fromkeys(isins)
+        return {isin: self._select(isin, item) for isin, item in zip(isins, payload, strict=True)}
+
+    def _post_jobs(
+        self, jobs: list[dict[str, Any]], api_key: str | None, isins: Sequence[str]
+    ) -> list[Any] | None:
+        """One answer per job, or ``None`` with a diagnostic when the request fails."""
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers[API_KEY_HEADER] = api_key
-        jobs = [{"idType": "ID_ISIN", "idValue": isin} for isin in isins]
         post = self._post if self._post is not None else requests.post
-        none: dict[str, str | None] = dict.fromkeys(isins)
 
         try:
             response = post(
@@ -172,7 +219,7 @@ class IsinResolver:
             )
         except Exception as exc:
             self._error(f"OpenFIGI request failed: {self._redact(exc, api_key)}", isins)
-            return none
+            return None
 
         status = getattr(response, "status_code", None)
         if status != 200:
@@ -181,21 +228,20 @@ class IsinResolver:
             else:
                 message = f"OpenFIGI answered HTTP {status}"
             self._error(message, isins, status=status)
-            return none
+            return None
 
         try:
             payload = response.json()
         except Exception as exc:
             self._error(f"OpenFIGI answer is not JSON: {self._redact(exc, api_key)}", isins)
-            return none
-        if not isinstance(payload, list) or len(payload) != len(isins):
+            return None
+        if not isinstance(payload, list) or len(payload) != len(jobs):
             self._error(
-                f"OpenFIGI answer is malformed: expected a list of {len(isins)} items",
+                f"OpenFIGI answer is malformed: expected a list of {len(jobs)} items",
                 isins,
             )
-            return none
-
-        return {isin: self._select(isin, item) for isin, item in zip(isins, payload, strict=True)}
+            return None
+        return payload
 
     def _select(self, isin: str, item: object) -> str | None:
         """Pick the ticker from one response item, or ``None`` with a diagnostic."""
@@ -212,6 +258,13 @@ class IsinResolver:
                 exchange_codes=[],
             )
             return None
+
+        for entry in data:
+            if isinstance(entry, dict) and entry.get("marketSector") in _BOND_SECTORS:
+                description = entry.get("ticker")
+                if isinstance(description, str) and has_bond_shape(description):
+                    self.bonds[isin] = description
+                    return None
 
         seen: list[str] = []
         best: tuple[int, str] | None = None

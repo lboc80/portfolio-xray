@@ -115,6 +115,7 @@ from portfolio_analyzer.risk.stress import (
 )
 
 __all__ = [
+    "STAGES",
     "LookthroughSection",
     "PortfolioAnalysis",
     "ProgressCallback",
@@ -258,6 +259,27 @@ class PortfolioAnalysis:
 
 
 # ------------------------------------------------------------------ entry point
+STAGES: tuple[str, ...] = (
+    "Importing portfolio",
+    "Connecting to price sources",
+    "Building the 10-year price panel",
+    "Building the full-history price panel",
+    "Reconciling fixed income",
+    "Mean-variance optimisation",
+    "Black-Litterman optimisation",
+    "Decomposing risk",
+    "Analysing drawdown and rolling metrics",
+    "Aggregating currency exposure",
+    "Estimating factor exposure",
+    "Running the stress test",
+    "Running Monte Carlo simulations",
+    "Computing the efficient frontier",
+    "Looking through the funds",
+    "Done",
+)
+"""The labels ``run_analysis`` passes to ``progress``, in order."""
+
+
 def run_analysis(
     config: AppConfig,
     portfolio_path: str | Path,

@@ -204,6 +204,7 @@ def holdings_for_instrument(
                 f"{ticker}: manual file {manual.name} unusable ({exc})",
                 ticker=ticker,
                 file=manual.name,
+                error=str(exc),
             )
 
     if not sources and use_default_chain:
@@ -250,5 +251,5 @@ def holdings_for_instrument(
         except Exception as exc:
             errors.append(f"{label}: {str(exc)[:120]}")
     for message in errors:
-        diag.warn("holdings_source_failed", f"{ticker}: {message}", ticker=ticker)
+        diag.warn("holdings_source_failed", f"{ticker}: {message}", ticker=ticker, reason=message)
     return FundHoldings(None, _FAILED, None, "", "failed")

@@ -27,7 +27,7 @@ from portfolio_analyzer.config.draft import left_out
 from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.importers import ExportParseError
 from portfolio_analyzer.lookthrough.aggregate import to_export_frame
-from portfolio_analyzer.pipeline import PortfolioAnalysis, infer_configuration, run_analysis
+from portfolio_analyzer.pipeline import STAGES, PortfolioAnalysis, infer_configuration, run_analysis
 from portfolio_analyzer.portfolio.aggregate import UnknownInstrumentError
 from portfolio_analyzer.report.build import build_document, select_sections
 from portfolio_analyzer.report.i18n import translator_for
@@ -35,25 +35,6 @@ from portfolio_analyzer.report.renderers.markdown import MarkdownOptions, Markdo
 from portfolio_analyzer.report.renderers.pdf import PdfRenderer
 
 __all__ = ["main"]
-
-_STAGES = [
-    "Importing portfolio",
-    "Connecting to price sources",
-    "Building the 10-year price panel",
-    "Building the full-history price panel",
-    "Reconciling fixed income",
-    "Mean-variance optimisation",
-    "Black-Litterman optimisation",
-    "Decomposing risk",
-    "Analysing drawdown and rolling metrics",
-    "Aggregating currency exposure",
-    "Estimating factor exposure",
-    "Running the stress test",
-    "Running Monte Carlo simulations",
-    "Computing the efficient frontier",
-    "Looking through the funds",
-    "Done",
-]
 
 
 @click.group()
@@ -318,7 +299,7 @@ def _run_with_progress(
         console=console,
         transient=True,
     ) as bar:
-        task = bar.add_task(_STAGES[0], total=len(_STAGES))
+        task = bar.add_task(STAGES[0], total=len(STAGES))
 
         def report(stage: str) -> None:
             bar.update(task, description=stage, advance=1)

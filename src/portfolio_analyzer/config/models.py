@@ -211,7 +211,7 @@ class BondConfig(_Model):
     name: str
     kind: BondKind
     nominal: float = Field(gt=0)
-    """Nominal held, in currency units (from the configuration, not the export)."""
+    """Nominal held, in currency units: configured, or inferred from the export."""
     maturity: date
     coupon_pct: float = 0.0
     """Annual coupon in percent for ``fixed_coupon`` bonds."""

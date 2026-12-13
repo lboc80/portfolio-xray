@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 
 from portfolio_analyzer.config.models import ReportConfig
+from portfolio_analyzer.diagnostics import Diagnostic
 
 __all__ = ["DEFAULT_LANGUAGE", "MissingTranslationError", "Translator", "translator_for"]
 
@@ -39,7 +40,7 @@ class Translator:
         self._english = _load(DEFAULT_LANGUAGE)
         self._labels = self._english if language == DEFAULT_LANGUAGE else _load(language)
 
-    def __call__(self, key: str, **params: object) -> str:
+    def __call__(self, key: str, /, **params: object) -> str:
         """The label for ``key`` with ``{name}`` placeholders filled from ``params``."""
         text = self._labels.get(key)
         if text is None:
@@ -47,6 +48,25 @@ class Translator:
         if text is None:
             raise MissingTranslationError(key)
         return text.format(**params) if params else text
+
+    def diagnostic(self, item: Diagnostic) -> str:
+        """``item`` in this language.
+
+        The template is ``diagnostics.<code>`` in the locale, filled from the
+        diagnostic's context (lists are joined with commas). A code without a
+        template, or a context that lacks a value, falls back to the English
+        message.
+        """
+        params = {
+            k: ", ".join(map(str, v)) if isinstance(v, list | tuple) else v
+            for k, v in item.context.items()
+        }
+        try:
+            text = self(f"diagnostics.{item.code}", **params)
+        except (MissingTranslationError, KeyError, IndexError, ValueError):
+            return item.message
+        # Without parameters the template comes back untouched.
+        return item.message if "{" in text else text
 
     def country(self, name: str) -> str:
         """``name`` (canonical English) in this language."""

@@ -17,3 +17,4 @@ PROGRESS.md
 ARCHITECTURE.md
 Dockerfile
 .dockerignore
+**/node_modules/

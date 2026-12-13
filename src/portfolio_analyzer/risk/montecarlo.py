@@ -139,6 +139,8 @@ def estimate_parameters(
                 f"using the default annual return {mu_default:.1%}.",
                 ticker=t,
                 months=months,
+                min_months=min_months,
+                default_return=mu_default,
             )
         else:
             mu_raw = (1 + r.mean()) ** 12 - 1

@@ -15,9 +15,10 @@ from typing import TYPE_CHECKING
 import pandas as pd
 
 from portfolio_analyzer.config.models import AppConfig
-from portfolio_analyzer.diagnostics import Diagnostics
+from portfolio_analyzer.diagnostics import Diagnostic, Diagnostics
 from portfolio_analyzer.lookthrough.aggregate import by_country, by_sector, match_group
 from portfolio_analyzer.models.blend import BlendResult
+from portfolio_analyzer.portfolio.infer import BOND_NOTES
 from portfolio_analyzer.report import charts, rules
 from portfolio_analyzer.report.i18n import Translator
 from portfolio_analyzer.report.metrics import Metrics, from_analysis
@@ -68,10 +69,10 @@ def _right(label: str) -> Column:
     return Column(label, "right")
 
 
-def _callouts(*groups: Diagnostics) -> list[Block]:
+def _callouts(t: Translator, *groups: Iterable[Diagnostic]) -> list[Block]:
     """Diagnostics as callouts: warnings as warnings, the rest as information."""
     return [
-        Callout(d.message, "warning" if d.severity != "info" else "info")
+        Callout(t.diagnostic(d), "warning" if d.severity != "info" else "info")
         for group in groups
         for d in group
     ]
@@ -93,7 +94,7 @@ def _section(
 def black_litterman(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     p = "sections.black_litterman."
     mv, bl = a.mean_variance, a.black_litterman
-    blocks: list[Block] = _callouts(mv.diagnostics, bl.diagnostics)
+    blocks: list[Block] = _callouts(t, mv.diagnostics, bl.diagnostics)
 
     sleeve = sum(a.values.values())
     rows = [
@@ -195,6 +196,7 @@ def black_litterman(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> S
         )
 
     if a.bonds:
+        blocks += _callouts(t, [d for d in a.diagnostics if d.code in BOND_NOTES])
         bonds = sorted(a.bonds, key=lambda b: -b.market_value)
         total = sum(b.market_value for b in bonds)
         rows = [
@@ -240,7 +242,7 @@ def efficient_frontier(a: PortfolioAnalysis, config: AppConfig, t: Translator) -
     p = "sections.frontier."
     f = a.frontier
     points = f.points
-    blocks: list[Block] = _callouts(points.diagnostics)
+    blocks: list[Block] = _callouts(t, points.diagnostics)
 
     ret, vol, sharpe = f.current
     rows = [[t(p + "current"), _pct(ret, 2), _pct(vol, 2), _num(sharpe)]]
@@ -536,7 +538,7 @@ def stress(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
 def monte_carlo(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     p = "sections.monte_carlo."
     mc, cfg = a.monte_carlo, config.model.monte_carlo
-    blocks: list[Block] = _callouts(mc.parameters.diagnostics)
+    blocks: list[Block] = _callouts(t, mc.parameters.diagnostics)
     rebalancing = t(p + f"rebalancing.{cfg.rebalancing or 'none'}")
     blocks.append(
         Paragraph(
@@ -671,7 +673,7 @@ def concentration(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Sec
     related = Diagnostics(
         d for d in a.diagnostics if d.code.startswith(("holdings_", "lookthrough_"))
     )
-    blocks += _callouts(related)
+    blocks += _callouts(t, related)
     if lt is None:
         blocks.append(Callout(t(p + "unavailable"), "warning"))
         return _section("concentration", t, blocks)

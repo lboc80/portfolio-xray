@@ -10,6 +10,7 @@ import pytest
 from pypdf import PdfReader
 
 from portfolio_analyzer.config import AppConfig
+from portfolio_analyzer.diagnostics import Diagnostics
 from portfolio_analyzer.report import sections
 from portfolio_analyzer.report.i18n import Translator
 from portfolio_analyzer.report.model import Callout, Chart, Document, Section, Table
@@ -130,3 +131,34 @@ def test_diagnostics_become_callouts(analysis: Any, example_config: AppConfig) -
     bl = sections.black_litterman(analysis, example_config, Translator("en"))
     callouts = [b for b in bl.blocks if isinstance(b, Callout)]
     assert any("inert" in c.text for c in callouts)
+
+
+def _texts(language: str, diags: Diagnostics) -> list[str]:
+    callouts = sections._callouts(Translator(language), diags)
+    return [c.text for c in callouts if isinstance(c, Callout)]
+
+
+def test_diagnostics_are_shown_in_the_report_language() -> None:
+    diags = Diagnostics()
+    diags.warn(
+        "mv_on_constraints",
+        "Solution on the bounds: AAA, BBB. The bounds decide these weights.",
+        tickers=["AAA", "BBB"],
+    )
+    diags.warn("lookthrough_low_coverage", "english text", coverage=0.5, minimum=0.8)
+    english, italian = _texts("en", diags), _texts("it", diags)
+    assert english[0] == "Solution on the bounds: AAA, BBB. The bounds decide these weights."
+    assert italian[0] == "Soluzione sui limiti: AAA, BBB. Sono i limiti a decidere questi pesi."
+    assert "50%" in italian[1]
+    assert "80%" in italian[1]
+    assert "Le partecipazioni" in italian[1]
+
+
+def test_a_diagnostic_without_a_translation_keeps_its_english_message() -> None:
+    diags = Diagnostics()
+    diags.warn("some_future_code", "plain English message")
+    diags.warn("mv_on_constraints", "kept as is when the context lacks a value")
+    assert _texts("it", diags) == [
+        "plain English message",
+        "kept as is when the context lacks a value",
+    ]

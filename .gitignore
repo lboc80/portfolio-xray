@@ -33,3 +33,6 @@ holdings/
 
 # Legacy single-file script: local only, never committed (personal data)
 /legacy/
+
+# Front-end build tools (the built CSS is committed)
+node_modules/

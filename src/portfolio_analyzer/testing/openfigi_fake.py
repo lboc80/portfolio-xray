@@ -44,7 +44,8 @@ class FakeOpenFigiResponse:
 class FakeOpenFigi:
     """In-memory OpenFIGI: ``listings`` maps an ISIN to its exchange entries
     (``{"ticker": "EUNL", "exchCode": "GY", ...}``). Unknown ISINs answer
-    ``{"error": "No identifier found."}``. Set ``status_code`` to force an
+    ``{"error": "No identifier found."}``. A search by issuer (``BASE_TICKER``)
+    answers with the entries listed under the issuer's code. Set ``status_code`` to force an
     HTTP error, ``raw_text`` to force an arbitrary (e.g. malformed) body, or
     ``exception`` to make every call raise."""
 
@@ -77,7 +78,7 @@ class FakeOpenFigi:
         for job in jobs:
             entries = (
                 self.listings.get(str(job.get("idValue")))
-                if isinstance(job, dict) and job.get("idType") == "ID_ISIN"
+                if isinstance(job, dict) and job.get("idType") in ("ID_ISIN", "BASE_TICKER")
                 else None
             )
             if entries:

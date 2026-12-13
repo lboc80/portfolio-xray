@@ -2,8 +2,8 @@
 
 ``portfolio-analyzer init`` writes this file so that what ``analyze`` would
 infer on every run can be reviewed, edited and kept. Only the sections the
-inference fills in (``portfolio`` and ``instruments``) are written; the
-lines the inference had to leave out are listed as comments, with the reason.
+inference fills in (``portfolio``, ``instruments`` and ``bonds``) are
+written; the lines the inference had to leave out are listed as comments, with the reason.
 """
 
 from __future__ import annotations
@@ -63,6 +63,18 @@ def render_draft(
             out.append("    " + _line(key, value))
     if not config.instruments:
         out[-1] = "instruments: {}"
+
+    if config.bonds:
+        out += [
+            "",
+            "# Coupon and maturity come from OpenFIGI. Correct them here if a bond has",
+            "# rising coupons or a premium (see examples/config.example.yaml).",
+            "bonds:",
+        ]
+        for bond in config.bonds:
+            fields = bond.model_dump(mode="json", exclude_defaults=True, exclude_none=True)
+            for i, (key, value) in enumerate(fields.items()):
+                out.append(("  - " if i == 0 else "    ") + _line(key, value))
 
     if skipped:
         out += ["", "# Left out of the analysis:"]

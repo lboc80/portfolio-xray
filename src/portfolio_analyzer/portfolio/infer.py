@@ -2,7 +2,7 @@
 
 With no YAML (or a partial one) every fund of the export that the
 configuration does not describe gets an :class:`InstrumentConfig` inferred
-here, so ``analyze portfolio.csv`` runs without any setup:
+here, and every bond a :class:`BondConfig`, so ``analyze portfolio.csv`` runs without any setup:
 
 * ``ticker``: the configured one, else the OpenFIGI listing (a position that
   cannot be priced is left out, with a warning);
@@ -13,23 +13,35 @@ here, so ``analyze portfolio.csv`` runs without any setup:
 * everything else (proxy, currency exposure, look-through sources) stays
   unset and falls back to the engine defaults.
 
-Bonds cannot be told apart from funds without help and cannot be modelled
-without their terms, so a bond-looking line that is not configured is left
-out with a warning. Every decision is written to the diagnostics.
+A line is a bond when OpenFIGI describes it with a coupon and a maturity
+(see :mod:`portfolio_analyzer.instruments.bonds`). A bond whose terms cannot
+be established is left out with a warning, and one whose description is not
+the whole story (rising coupons, inflation, resets, another currency) is
+modelled with a warning. Every decision is written to the diagnostics.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import date
 
-from portfolio_analyzer.config.models import AppConfig, InstrumentConfig
+from portfolio_analyzer.config.models import AppConfig, BondConfig, InstrumentConfig
 from portfolio_analyzer.diagnostics import Diagnostics
+from portfolio_analyzer.instruments.bonds import btp_query, infer_bond, parse_description
 from portfolio_analyzer.instruments.resolver import IsinResolver
 from portfolio_analyzer.lookthrough.issuers.etfcompare import FundFacts
 from portfolio_analyzer.portfolio.schema import Portfolio, Position
 
-__all__ = ["complete_config", "is_bond_like", "is_cash_like"]
+__all__ = ["BOND_NOTES", "complete_config", "is_bond_like", "is_cash_like"]
+
+#: Diagnostics about bonds modelled only approximately.
+BOND_NOTES = (
+    "bond_step_up_approximate",
+    "bond_inflation_approximate",
+    "bond_variable_approximate",
+    "bond_foreign_currency",
+)
 
 _BOND_NAME = re.compile(
     r"\b(BTP|BOT|CCT|CTZ|BUND|BUNDESANLEIHE|OAT|GILT|TREASURY|OBBLIGAZ\w*|GOVT)\b", re.I
@@ -56,28 +68,15 @@ def complete_config(
     diagnostics: Diagnostics,
     facts: Callable[[str], FundFacts | None] | None = None,
 ) -> AppConfig:
-    """``config`` plus an inferred entry for every fund it does not describe.
+    """``config`` plus an inferred entry for every fund and bond it does not describe.
 
     Returns ``config`` itself when nothing had to be inferred.
     """
     instruments = dict(config.instruments)
-    bonds = config.bond_isins
+    as_of = portfolio.extraction_date.date() if portfolio.extraction_date else date.today()
+    new_bonds: list[BondConfig] = []
     skipped = False
-
-    candidates: list[Position] = []
-    for p in portfolio.positions:
-        if p.isin in bonds:
-            continue
-        if p.isin not in instruments and is_bond_like(p.name):
-            diagnostics.warn(
-                "bond_not_configured",
-                f"{p.isin} ({p.name}) looks like a bond: its terms cannot be inferred, so it is"
-                " left out; describe it under `bonds:` to include it",
-                isin=p.isin,
-            )
-            skipped = True
-            continue
-        candidates.append(p)
+    candidates = [p for p in portfolio.positions if p.isin not in config.bond_isins]
 
     wanted = [
         p.isin
@@ -94,12 +93,20 @@ def complete_config(
             continue
         ticker = tickers.get(p.isin)
         if ticker is None:
+            if existing is None and (p.isin in resolver.bonds or is_bond_like(p.name)):
+                bond = _bond(p, resolver, as_of, diagnostics)
+                if bond is None:
+                    skipped = True
+                else:
+                    new_bonds.append(bond)
+                continue
             if existing is None:
                 diagnostics.warn(
                     "instrument_unresolved",
                     f"{p.isin} ({p.name}): no price ticker found, so it is left out; add it"
                     " under `instruments:` with a `ticker:`",
                     isin=p.isin,
+                    name=p.name,
                 )
                 skipped = True
             continue
@@ -146,6 +153,69 @@ def complete_config(
     update: dict[str, object] = {}
     if instruments != config.instruments:
         update["instruments"] = instruments
+    if new_bonds:
+        update["bonds"] = [*config.bonds, *new_bonds]
     if skipped and not config.instruments:
         update["portfolio"] = config.portfolio.model_copy(update={"unknown_isin": "warn"})
     return config.model_copy(update=update) if update else config
+
+
+def _bond(
+    p: Position, resolver: IsinResolver, as_of: date, diagnostics: Diagnostics
+) -> BondConfig | None:
+    """The inferred entry for a bond line, with a note on what it approximates."""
+    text = resolver.bonds.get(p.isin)
+    if text is None and (query := btp_query(p.name)) is not None:
+        found = resolver.search_government_bonds(query.issuer, query.first, query.last)
+        text = query.pick(found, as_of)
+        if text is not None:
+            resolver.remember_bond(p.isin, text)
+    description = None if text is None else parse_description(text, as_of)
+    bond = None if description is None else infer_bond(p, description)
+    if description is None or bond is None:
+        diagnostics.warn(
+            "bond_not_configured",
+            f"{p.isin} ({p.name}) looks like a bond but its terms could not be established, so"
+            " it is left out; describe it under `bonds:` to include it",
+            isin=p.isin,
+            name=p.name,
+        )
+        return None
+
+    context = {"isin": p.isin, "name": p.name, "coupon": f"{bond.coupon_pct:g}"}
+    diagnostics.info(
+        "bond_inferred",
+        f"{p.isin} ({p.name}): bond, coupon {context['coupon']}%, maturity {bond.maturity},"
+        f" nominal {bond.nominal:,.0f} (OpenFIGI)",
+        maturity=bond.maturity.isoformat(),
+        nominal=f"{bond.nominal:,.0f}",
+        **context,
+    )
+    if "VALR" in description.tags:
+        diagnostics.warn(
+            "bond_step_up_approximate",
+            f"{p.isin} ({p.name}): the coupon rises over time; modelled at the first rate,"
+            f" {context['coupon']}%, without the loyalty premium, so its yield is understated",
+            **context,
+        )
+    if "ICPI" in description.tags:
+        diagnostics.warn(
+            "bond_inflation_approximate",
+            f"{p.isin} ({p.name}): inflation-linked; modelled on its real coupon,"
+            f" {context['coupon']}%, without inflation",
+            **context,
+        )
+    if description.variable:
+        diagnostics.warn(
+            "bond_variable_approximate",
+            f"{p.isin} ({p.name}): variable rate; modelled at {context['coupon']}% until maturity",
+            **context,
+        )
+    if p.currency != "EUR":
+        diagnostics.warn(
+            "bond_foreign_currency",
+            f"{p.isin} ({p.name}): issued in {p.currency}; its currency risk is not counted",
+            currency=p.currency,
+            **context,
+        )
+    return bond

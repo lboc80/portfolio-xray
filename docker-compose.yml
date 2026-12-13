@@ -12,7 +12,7 @@ services:
       context: .
       dockerfile: web/Dockerfile
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"   # this computer only: uploads are personal data
     environment:
       MPLBACKEND: Agg
       PYTHONUNBUFFERED: "1"

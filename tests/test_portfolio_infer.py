@@ -122,7 +122,7 @@ def test_a_configured_instrument_is_never_touched() -> None:
     done = complete_config(config, portfolio(), resolver(fake, diag, config), diag)
     assert done.instruments[WORLD] == mine
     assert done.instruments[SMALL].ticker == "SMLL.DE"
-    assert [job["idValue"] for job in fake.calls[0][1]] == [SMALL, CASH, GHOST]
+    assert [job["idValue"] for job in fake.calls[0][1]] == [SMALL, CASH, BOND, GHOST]
     assert done.portfolio.unknown_isin == "error"  # a configured file keeps its strictness
     with pytest.raises(UnknownInstrumentError):
         classify(portfolio(), done, diag)
@@ -183,7 +183,7 @@ def test_pipeline_runs_with_no_configuration(
             AppConfig(), examples_dir / "example_portfolio.csv", as_of=scenario.as_of
         )
     assert "SWDA.MI" in result.tickers and "XEON.DE" in result.tickers
-    assert result.bonds == []  # the BTP is not configured: skipped, not guessed
+    assert result.bonds == []  # OpenFIGI does not know the BTP: skipped, not guessed
     assert result.diagnostics.has("bond_not_configured")
     assert result.diagnostics.has("instrument_inferred")
     # the core fund's currencies come from its holdings; the rest has no source

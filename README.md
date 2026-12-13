@@ -60,6 +60,12 @@ for a complete, commented reference and
 [examples/example_portfolio.csv](examples/example_portfolio.csv) for the
 export layout.
 
+Bonds, government or corporate, are recognised through OpenFIGI, which gives
+their coupon and maturity; the nominal held comes from the export. Rising
+coupons, loyalty premiums, inflation indexation and currency risk are not
+modelled, and the report says so for each bond concerned. Floating-rate and
+perpetual bonds are left out. A `bonds:` entry gives the exact terms.
+
 Try it with the bundled example (it downloads real prices and holdings):
 
 ```bash
@@ -113,6 +119,23 @@ docker run --rm \
   -v "$PWD/out:/out" \
   portfolio-analyzer analyze /data/portfolio.csv --config /data/config.yaml --out /out
 ```
+
+### Web interface
+
+A small local page to upload the export and download the same PDF report:
+
+```bash
+pip install -e ".[web]"
+uvicorn main:app --app-dir web --port 8080
+```
+
+Then open <http://localhost:8080>. Without `PA_JOBS_DIR`, uploads and reports
+go to a temporary folder that is removed when the server stops. With Docker:
+`docker compose up --build`. The page has no login: keep it on your computer.
+
+The page uses [DaisyUI](https://daisyui.com), compiled into `web/static/app.css`
+so that nothing is loaded from the internet. After changing a template, rebuild
+it with Node 20 or later: `cd web && npm install && npm run build:css`.
 
 ## Method in short
 

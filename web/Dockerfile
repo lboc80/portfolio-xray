@@ -14,22 +14,19 @@ COPY src ./src
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir ".[excel]"
-
-# Install web-layer dependencies on top of the same venv
-COPY web/requirements.txt ./web/requirements.txt
-RUN pip install --no-cache-dir -r web/requirements.txt
+    && pip install --no-cache-dir ".[excel,web]"
 
 # ── runtime ──────────────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
 
 LABEL org.opencontainers.image.title="portfolio-analyzer-web" \
-      org.opencontainers.image.description="FastAPI + HTMX web UI for portfolio-analyzer"
+      org.opencontainers.image.description="FastAPI web UI for portfolio-analyzer"
 
 ENV MPLBACKEND=Agg \
     PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PA_JOBS_DIR=/app/jobs
 
 # curl for Docker healthcheck
 RUN apt-get update && apt-get install -y --no-install-recommends curl \
