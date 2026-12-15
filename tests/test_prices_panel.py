@@ -8,23 +8,23 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.prices.cache import SeriesCache
-from portfolio_analyzer.prices.ecb import EcbFxProvider
-from portfolio_analyzer.prices.fx import eurusd, to_eur
-from portfolio_analyzer.prices.justetf import JustEtfProvider
-from portfolio_analyzer.prices.panel import (
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.prices.cache import SeriesCache
+from portfolio_xray.prices.ecb import EcbFxProvider
+from portfolio_xray.prices.fx import eurusd, to_eur
+from portfolio_xray.prices.justetf import JustEtfProvider
+from portfolio_xray.prices.panel import (
     SeriesFetcher,
     download_panel,
     estimation_panel,
     model_panel,
 )
-from portfolio_analyzer.prices.splice import build_extended_panel
-from portfolio_analyzer.prices.yahoo import YahooProvider
-from portfolio_analyzer.testing.clock import no_sleep
-from portfolio_analyzer.testing.fakes import FakeYahoo, activate
-from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_analyzer.testing.universe import ETF_TICKER_BY_ISIN, example_market
+from portfolio_xray.prices.splice import build_extended_panel
+from portfolio_xray.prices.yahoo import YahooProvider
+from portfolio_xray.testing.clock import no_sleep
+from portfolio_xray.testing.fakes import FakeYahoo, activate
+from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
+from portfolio_xray.testing.universe import ETF_TICKER_BY_ISIN, example_market
 
 PROXIES = {
     "EUNL.DE": "URTH",

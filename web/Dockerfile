@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 #
-# portfolio-analyzer web UI
+# portfolio-xray web UI
 #
-# Builds from the project root context so it can install the
-# portfolio_analyzer package directly from source.
+# Builds from the project root context: the page is part of the package
+# (portfolio_xray.web), installed with its `web` extra.
 
 FROM python:3.12-slim AS builder
 
@@ -19,8 +19,8 @@ RUN pip install --no-cache-dir --upgrade pip \
 # ── runtime ──────────────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
 
-LABEL org.opencontainers.image.title="portfolio-analyzer-web" \
-      org.opencontainers.image.description="FastAPI web UI for portfolio-analyzer"
+LABEL org.opencontainers.image.title="portfolio-xray-web" \
+      org.opencontainers.image.description="FastAPI web UI for portfolio-xray"
 
 ENV MPLBACKEND=Agg \
     PATH="/opt/venv/bin:$PATH" \
@@ -37,17 +37,14 @@ WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
 
-# Bundled examples (used as fallback config)
+# Bundled examples, for the CLI service of docker-compose.yml
 COPY examples ./examples
 COPY DISCLAIMER.md ./
-
-# Web application
-COPY web ./web
 
 RUN mkdir -p /app/jobs && chown -R analyzer:analyzer /app
 USER analyzer
 
-WORKDIR /app/web
 EXPOSE 8080
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]
+# 0.0.0.0 inside the container; docker-compose.yml publishes it on this computer only
+CMD ["portfolio-xray", "web", "--host", "0.0.0.0", "--port", "8080"]

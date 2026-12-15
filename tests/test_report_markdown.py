@@ -11,8 +11,8 @@ import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from portfolio_analyzer.report.i18n import Translator
-from portfolio_analyzer.report.model import (
+from portfolio_xray.report.i18n import Translator
+from portfolio_xray.report.model import (
     Bullets,
     Callout,
     Chart,
@@ -24,7 +24,7 @@ from portfolio_analyzer.report.model import (
     Section,
     table,
 )
-from portfolio_analyzer.report.renderers.chart_data import (
+from portfolio_xray.report.renderers.chart_data import (
     BarData,
     LineData,
     MatrixData,
@@ -32,7 +32,7 @@ from portfolio_analyzer.report.renderers.chart_data import (
     extract,
     squeeze,
 )
-from portfolio_analyzer.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
+from portfolio_xray.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
 
 
 def new_figure() -> Figure:

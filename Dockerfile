@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 #
-# portfolio-analyzer CLI image.
+# portfolio-xray CLI image.
 #
 # Build:
-#   docker build -t portfolio-analyzer .
+#   docker build -t portfolio-xray .
 #
 # Run against your own files (mounted read-only) and write the report/JSON
 # to a mounted output directory:
@@ -11,11 +11,11 @@
 #     -v "$PWD/my_portfolio.csv:/data/portfolio.csv:ro" \
 #     -v "$PWD/my_config.yaml:/data/config.yaml:ro" \
 #     -v "$PWD/out:/out" \
-#     portfolio-analyzer analyze /data/portfolio.csv --config /data/config.yaml \
+#     portfolio-xray analyze /data/portfolio.csv --config /data/config.yaml \
 #       --json /out/result.json
 #
 # Try it on the bundled example with no mounts at all:
-#   docker run --rm portfolio-analyzer analyze examples/example_portfolio.csv \
+#   docker run --rm portfolio-xray analyze examples/example_portfolio.csv \
 #     --config examples/config.example.yaml
 
 FROM python:3.12-slim AS builder
@@ -33,7 +33,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 FROM python:3.12-slim AS runtime
 
-LABEL org.opencontainers.image.title="portfolio-analyzer" \
+LABEL org.opencontainers.image.title="portfolio-xray" \
       org.opencontainers.image.description="Broker-agnostic portfolio analysis: allocation, risk, stress, Monte Carlo" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
@@ -58,5 +58,5 @@ RUN mkdir -p /out && chown -R analyzer:analyzer /app /out
 USER analyzer
 VOLUME ["/out"]
 
-ENTRYPOINT ["portfolio-analyzer"]
+ENTRYPOINT ["portfolio-xray"]
 CMD ["--help"]

@@ -1,0 +1,188 @@
+"""Web front end: upload a broker export, wait, download the PDF report.
+
+It runs the same pipeline and builds the same report as ``portfolio-xray
+analyze``. Uploads and reports are kept in ``PA_JOBS_DIR``; when it is not set
+they go to a temporary folder that is removed when the server stops.
+
+Start it with ``portfolio-xray web`` (after ``pip install "portfolio-xray[web]"``) or
+``uvicorn portfolio_xray.web.app:app``.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import tempfile
+import threading
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+os.environ.setdefault("MPLBACKEND", "Agg")  # charts are drawn outside the main thread
+
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from portfolio_xray.config import AppConfig
+from portfolio_xray.config.draft import left_out
+from portfolio_xray.config.loader import load_config
+from portfolio_xray.pipeline import STAGES, run_analysis
+from portfolio_xray.portfolio.infer import BOND_NOTES
+from portfolio_xray.report.build import build_document
+from portfolio_xray.report.i18n import Translator
+from portfolio_xray.report.renderers.pdf import PdfRenderer
+
+logger = logging.getLogger("pa_web")
+
+LANGUAGES = ("en", "it")
+_HERE = Path(__file__).parent
+_temporary = (
+    None if "PA_JOBS_DIR" in os.environ else tempfile.TemporaryDirectory(prefix="portfolio-web-")
+)
+JOBS_DIR = Path(os.environ["PA_JOBS_DIR"] if _temporary is None else _temporary.name)
+JOBS_DIR.mkdir(parents=True, exist_ok=True)
+
+# One analysis at a time: they share the price sources, the caches and matplotlib.
+_one_at_a_time = threading.Lock()
+
+
+@dataclass
+class Job:
+    id: str
+    language: str
+    status: str = "queued"  # queued | running | done | error
+    stage: str = ""
+    step: int = 0
+    error: str = ""
+    pdf_path: Path | None = None
+    left_out: list[str] = field(default_factory=list)
+    bond_notes: list[str] = field(default_factory=list)
+
+    @property
+    def percent(self) -> int:
+        return round(100 * self.step / len(STAGES))
+
+    @property
+    def stage_key(self) -> str:
+        return "web.stage." + re.sub(r"[^a-z0-9]+", "_", self.stage.lower()).strip("_")
+
+
+_jobs: dict[str, Job] = {}
+
+
+def _run_job(job: Job, csv_path: Path, config_path: Path | None) -> None:
+    """Analyse the upload and write the PDF; the outcome is recorded on ``job``."""
+
+    def progress(label: str) -> None:
+        job.stage = label
+        job.step = STAGES.index(label) + 1
+
+    with _one_at_a_time:
+        job.status = "running"
+        try:
+            config = AppConfig() if config_path is None else load_config(config_path).config
+            report = config.report.model_copy(update={"language": job.language})
+            config = config.model_copy(update={"report": report})
+            analysis = run_analysis(config, csv_path, progress=progress)
+            translator = Translator(job.language)
+            pdf_path = csv_path.with_name("report.pdf")
+            PdfRenderer(pdf_path, translator).render(build_document(analysis, config, translator))
+            job.left_out = [translator.diagnostic(d) for d in left_out(analysis.diagnostics)]
+            job.bond_notes = [
+                translator.diagnostic(d) for d in analysis.diagnostics if d.code in BOND_NOTES
+            ]
+            job.pdf_path = pdf_path
+            job.status = "done"
+        except Exception as exc:
+            logger.exception("job %s failed", job.id)
+            job.error = f"{type(exc).__name__}: {exc}"
+            job.status = "error"
+
+
+app = FastAPI(title="Portfolio X-ray", docs_url=None, redoc_url=None)
+app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
+templates = Jinja2Templates(directory=_HERE / "templates")
+
+
+def _language(request: Request) -> str:
+    """``?lang=``, else the browser's first language, else English."""
+    wanted = request.query_params.get("lang") or request.headers.get("accept-language", "")
+    code = wanted[:2].lower()
+    return code if code in LANGUAGES else "en"
+
+
+def _page(request: Request, name: str, language: str, **context: object) -> HTMLResponse:
+    context = {"t": Translator(language), "language": language, **context}
+    return templates.TemplateResponse(request, name, context)
+
+
+def _get_job(job_id: str) -> Job:
+    job = _jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
+@app.get("/health")
+def health() -> dict[str, bool]:
+    return {"ok": True}
+
+
+@app.get("/", response_class=HTMLResponse)
+def index(request: Request) -> HTMLResponse:
+    return _page(request, "index.html", _language(request), languages=LANGUAGES)
+
+
+@app.post("/analyze")
+async def analyze(
+    background: BackgroundTasks,
+    csv_file: UploadFile = File(...),
+    config_file: UploadFile | None = File(None),
+    language: str = Form("en"),
+) -> Response:
+    job = Job(id=str(uuid.uuid4()), language=language if language in LANGUAGES else "en")
+    job_dir = JOBS_DIR / job.id
+    job_dir.mkdir(parents=True)
+
+    csv_path = job_dir / "portfolio.csv"
+    csv_path.write_bytes(await csv_file.read())
+    config_path = None
+    if config_file is not None and config_file.filename:
+        config_path = job_dir / "config.yaml"
+        config_path.write_bytes(await config_file.read())
+
+    _jobs[job.id] = job
+    background.add_task(_run_job, job, csv_path, config_path)
+    return RedirectResponse(f"/jobs/{job.id}", status_code=303)
+
+
+@app.get("/jobs/{job_id}", response_class=HTMLResponse)
+def job_page(request: Request, job_id: str) -> Response:
+    job = _get_job(job_id)
+    if job.status == "done":
+        return RedirectResponse(f"/jobs/{job.id}/results")
+    return _page(request, "job.html", job.language, job=job)
+
+
+@app.get("/jobs/{job_id}/results", response_class=HTMLResponse)
+def results(request: Request, job_id: str) -> Response:
+    job = _get_job(job_id)
+    if job.status != "done":
+        return RedirectResponse(f"/jobs/{job.id}")
+    return _page(request, "results.html", job.language, job=job)
+
+
+@app.get("/jobs/{job_id}/report.pdf")
+def report_pdf(job_id: str, download: bool = False) -> FileResponse:
+    job = _get_job(job_id)
+    if job.status != "done" or job.pdf_path is None:
+        raise HTTPException(status_code=404, detail="Report not ready")
+    return FileResponse(
+        job.pdf_path,
+        media_type="application/pdf",
+        filename="portfolio-analysis.pdf",
+        content_disposition_type="attachment" if download else "inline",
+    )

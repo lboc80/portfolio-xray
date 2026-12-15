@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from portfolio_analyzer.config import ConfigError, load_config
-from portfolio_analyzer.config.loader import load_config_dict
+from portfolio_xray.config import ConfigError, load_config
+from portfolio_xray.config.loader import load_config_dict
 
 GOOD = textwrap.dedent(
     """

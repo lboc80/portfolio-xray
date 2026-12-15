@@ -6,12 +6,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.prices.http import UA_HEADERS, http_get
-from portfolio_analyzer.prices.justetf import JustEtfProvider
-from portfolio_analyzer.testing.fakes import FakeHttp, FakeResponse, activate, justetf_routes
-from portfolio_analyzer.testing.scenario import JUSTETF_DOWN, ReferenceScenario, reference_scenario
-from portfolio_analyzer.testing.universe import AS_OF
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.prices.http import UA_HEADERS, http_get
+from portfolio_xray.prices.justetf import JustEtfProvider
+from portfolio_xray.testing.fakes import FakeHttp, FakeResponse, activate, justetf_routes
+from portfolio_xray.testing.scenario import JUSTETF_DOWN, ReferenceScenario, reference_scenario
+from portfolio_xray.testing.universe import AS_OF
 
 OK_ISIN = "IE00B5BMR087"
 DOWN_ISIN = "IE00B4L5Y983"
@@ -151,7 +151,7 @@ def test_unknown_isin_and_default_today(scenario: ReferenceScenario) -> None:
 
 
 def test_parser_edge_cases() -> None:
-    from portfolio_analyzer.prices.justetf import _parse_chart
+    from portfolio_xray.prices.justetf import _parse_chart
 
     payload: dict[str, object] = {
         "series": [

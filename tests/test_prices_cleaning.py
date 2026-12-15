@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.prices.cleaning import (
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.prices.cleaning import (
     fix_level_shifts_against_proxy,
     remove_transient_spikes,
 )

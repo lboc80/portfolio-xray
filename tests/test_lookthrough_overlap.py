@@ -10,9 +10,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.config import AppConfig
-from portfolio_analyzer.lookthrough.aggregate import FundInput, build_lookthrough
-from portfolio_analyzer.lookthrough.overlap import (
+from portfolio_xray.config import AppConfig
+from portfolio_xray.lookthrough.aggregate import FundInput, build_lookthrough
+from portfolio_xray.lookthrough.overlap import (
     centre_distance,
     lens_area,
     overlap_summary,
@@ -20,7 +20,7 @@ from portfolio_analyzer.lookthrough.overlap import (
     values_per_fund,
     venn_geometry,
 )
-from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
+from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
 from tests.test_lookthrough_aggregate import frame_of
 from tests.test_lookthrough_fetch import EQUITY_ETFS, lookup
 

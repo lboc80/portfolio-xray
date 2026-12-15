@@ -8,12 +8,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.models.mean_variance import (
+from portfolio_xray.models.mean_variance import (
     bound_corners,
     optimise,
     optimise_net_of_tax,
 )
-from portfolio_analyzer.prices.panel import estimation_panel
+from portfolio_xray.prices.panel import estimation_panel
 from tests.reference_shapes import to_frame
 
 # measured yield of XEON.DE in the reference run (reference["money_market_yields"])

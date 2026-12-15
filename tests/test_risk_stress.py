@@ -5,10 +5,10 @@ historical and parametric results).
 The legacy versions of the replay and beta functions fetch their own price
 series over the network; the ported functions take already-fetched series as
 plain arguments (see the
-module docstring of ``portfolio_analyzer.risk.stress``). So this test builds
+module docstring of ``portfolio_xray.risk.stress``). So this test builds
 the ``candidates``/``proxy_series``/``fallback_series``/``market_series``
 mappings itself from the same synthetic fakes the legacy reference was
-produced from (``portfolio_analyzer.testing.scenario.reference_scenario``),
+produced from (``portfolio_xray.testing.scenario.reference_scenario``),
 reusing the fetch/EUR-conversion pattern of ``tests/test_prices_splice.py``
 (re-derived locally here, not imported test-to-test).
 """
@@ -21,12 +21,12 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.config.models import FactorShock, HistoricalScenario, ParametricScenario
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.prices.base import Interval, Period
-from portfolio_analyzer.prices.cleaning import remove_transient_spikes
-from portfolio_analyzer.prices.resample import cut_and_resample
-from portfolio_analyzer.risk.stress import (
+from portfolio_xray.config.models import FactorShock, HistoricalScenario, ParametricScenario
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.prices.base import Interval, Period
+from portfolio_xray.prices.cleaning import remove_transient_spikes
+from portfolio_xray.prices.resample import cut_and_resample
+from portfolio_xray.risk.stress import (
     FactorSensitivities,
     estimate_betas,
     estimate_factor_sensitivities,
@@ -35,7 +35,7 @@ from portfolio_analyzer.risk.stress import (
     run_parametric,
     uncovered_weights,
 )
-from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
+from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
 
 #: Ticker -> long-history proxy, and proxy -> fallback (mirrors
 #: examples/config.example.yaml and tests/test_prices_splice.py).
@@ -347,7 +347,7 @@ def test_run_historical_and_parametric_match_the_legacy(reference: dict[str, Any
 
 
 def test_price_change_for_shock_is_linear_in_duration_and_shock() -> None:
-    from portfolio_analyzer.risk.stress import price_change_for_shock
+    from portfolio_xray.risk.stress import price_change_for_shock
 
     assert price_change_for_shock(5.0, 100.0) == pytest.approx(-0.05)
     assert price_change_for_shock(0.0, 100.0) == pytest.approx(0.0)

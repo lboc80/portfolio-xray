@@ -14,10 +14,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from portfolio_analyzer.config import AppConfig
-from portfolio_analyzer.pipeline import run_analysis
-from portfolio_analyzer.testing.fakes import activate
-from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
+from portfolio_xray.config import AppConfig
+from portfolio_xray.pipeline import run_analysis
+from portfolio_xray.testing.fakes import activate
+from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
 from tests.reference_shapes import to_series
 
 

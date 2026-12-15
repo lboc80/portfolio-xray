@@ -9,13 +9,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.prices.ecb import EcbFxProvider
-from portfolio_analyzer.prices.fx import eurusd, quote_currency, to_eur
-from portfolio_analyzer.prices.yahoo import YahooProvider
-from portfolio_analyzer.testing.fakes import FakeHttp, FakeYahoo, activate, ecb_route
-from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_analyzer.testing.universe import FX_KEY, example_market
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.prices.ecb import EcbFxProvider
+from portfolio_xray.prices.fx import eurusd, quote_currency, to_eur
+from portfolio_xray.prices.yahoo import YahooProvider
+from portfolio_xray.testing.fakes import FakeHttp, FakeYahoo, activate, ecb_route
+from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
+from portfolio_xray.testing.universe import FX_KEY, example_market
 
 
 @pytest.fixture(scope="module")

@@ -23,6 +23,6 @@ jobs:
           ruff check .
           ruff format --check .
       - name: Type-check
-        run: mypy src/portfolio_analyzer
+        run: mypy src/portfolio_xray
       - name: Test (no network)
         run: pytest -q --disable-socket

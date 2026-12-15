@@ -7,7 +7,7 @@ from typing import NoReturn
 
 import pytest
 
-from portfolio_analyzer.report.model import (
+from portfolio_xray.report.model import (
     Bullets,
     Callout,
     Chart,
@@ -20,7 +20,7 @@ from portfolio_analyzer.report.model import (
     Table,
     table,
 )
-from portfolio_analyzer.report.renderers import Renderer
+from portfolio_xray.report.renderers import Renderer
 
 
 def no_figure() -> NoReturn:

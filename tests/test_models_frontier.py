@@ -9,8 +9,8 @@ from typing import Any
 import numpy as np
 import pytest
 
-from portfolio_analyzer.config.models import FrontierScenario
-from portfolio_analyzer.models.frontier import (
+from portfolio_xray.config.models import FrontierScenario
+from portfolio_xray.models.frontier import (
     apply_scenario,
     bound_violations,
     efficient_return_point,
@@ -22,8 +22,8 @@ from portfolio_analyzer.models.frontier import (
     portfolio_metrics,
     random_cloud,
 )
-from portfolio_analyzer.portfolio.tax import sale_tax
-from portfolio_analyzer.prices.panel import estimation_panel
+from portfolio_xray.portfolio.tax import sale_tax
+from portfolio_xray.prices.panel import estimation_panel
 from tests.reference_shapes import to_frame
 
 SHRINK_KWARGS: dict[str, Any] = {

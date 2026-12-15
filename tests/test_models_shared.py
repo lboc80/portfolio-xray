@@ -9,15 +9,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.models.blend import (
+from portfolio_xray.models.blend import (
     FixedIncomePosition,
     aggregate_fixed_income,
     blend_with_fixed_income,
     bond_effect,
 )
-from portfolio_analyzer.models.covariance import ledoit_wolf
-from portfolio_analyzer.models.expected_returns import shrunk_expected_returns
-from portfolio_analyzer.prices.panel import estimation_panel
+from portfolio_xray.models.covariance import ledoit_wolf
+from portfolio_xray.models.expected_returns import shrunk_expected_returns
+from portfolio_xray.prices.panel import estimation_panel
 
 
 def to_frame(payload: dict[str, Any]) -> pd.DataFrame:

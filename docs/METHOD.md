@@ -1,7 +1,7 @@
 # Method
 
 What the analysis computes and, more importantly, the choices behind it. The
-defaults quoted here live in `src/portfolio_analyzer/config/defaults.py` and
+defaults quoted here live in `src/portfolio_xray/config/defaults.py` and
 can be overridden in the configuration file.
 
 None of this is advice. The numbers are estimates built on past prices and on

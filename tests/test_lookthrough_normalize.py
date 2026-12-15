@@ -7,7 +7,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.lookthrough.normalize import (
+from portfolio_xray.lookthrough.normalize import (
     FUNDS_SECTOR,
     UNKNOWN,
     canonical_country,

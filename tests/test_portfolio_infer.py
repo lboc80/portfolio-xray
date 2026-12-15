@@ -9,23 +9,23 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from portfolio_analyzer.cli import main
-from portfolio_analyzer.config import AppConfig, load_config
-from portfolio_analyzer.config.draft import render_draft
-from portfolio_analyzer.config.models import InstrumentConfig
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.importers.registry import load_portfolio
-from portfolio_analyzer.instruments.resolver import IsinResolver
-from portfolio_analyzer.lookthrough.issuers.etfcompare import FundFacts
-from portfolio_analyzer.pipeline import run_analysis
-from portfolio_analyzer.portfolio.aggregate import UnknownInstrumentError, classify
-from portfolio_analyzer.portfolio.infer import complete_config, is_bond_like, is_cash_like
-from portfolio_analyzer.portfolio.schema import Portfolio, Position
-from portfolio_analyzer.report.build import build_document
-from portfolio_analyzer.report.model import Callout
-from portfolio_analyzer.testing.fakes import FakeResponse, activate
-from portfolio_analyzer.testing.openfigi_fake import FakeOpenFigi, install
-from portfolio_analyzer.testing.scenario import reference_scenario
+from portfolio_xray.cli import main
+from portfolio_xray.config import AppConfig, load_config
+from portfolio_xray.config.draft import render_draft
+from portfolio_xray.config.models import InstrumentConfig
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.importers.registry import load_portfolio
+from portfolio_xray.instruments.resolver import IsinResolver
+from portfolio_xray.lookthrough.issuers.etfcompare import FundFacts
+from portfolio_xray.pipeline import run_analysis
+from portfolio_xray.portfolio.aggregate import UnknownInstrumentError, classify
+from portfolio_xray.portfolio.infer import complete_config, is_bond_like, is_cash_like
+from portfolio_xray.portfolio.schema import Portfolio, Position
+from portfolio_xray.report.build import build_document
+from portfolio_xray.report.model import Callout
+from portfolio_xray.testing.fakes import FakeResponse, activate
+from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
+from portfolio_xray.testing.scenario import reference_scenario
 
 WORLD, SMALL, CASH, BOND, GHOST = (
     "IE0000000009",
@@ -142,7 +142,7 @@ def test_a_configured_instrument_without_ticker_gets_one() -> None:
 
 
 def test_complete_config_is_a_no_op_for_a_described_portfolio(examples_dir: Path) -> None:
-    from portfolio_analyzer.config import load_config
+    from portfolio_xray.config import load_config
 
     config = load_config(examples_dir / "config.example.yaml").config
     raw = load_portfolio(examples_dir / "example_portfolio.csv", config)
@@ -297,7 +297,7 @@ def test_check_shows_the_inference_and_stops(
     # the fund-facts service is a hint, never a requirement: answer "unknown"
     # instead of letting the test reach for the network
     monkeypatch.setattr(
-        "portfolio_analyzer.lookthrough.issuers.etfcompare.fund_facts", lambda isin: None
+        "portfolio_xray.lookthrough.issuers.etfcompare.fund_facts", lambda isin: None
     )
     # no price source is faked: reaching the analysis would fail
     result = CliRunner().invoke(

@@ -11,12 +11,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.models.covariance import ledoit_wolf
-from portfolio_analyzer.prices.panel import estimation_panel
-from portfolio_analyzer.risk.decomposition import decompose, diversification_metrics
-from portfolio_analyzer.risk.drawdown import analyse_panel, max_drawdown
-from portfolio_analyzer.risk.rolling import rolling_metrics
-from portfolio_analyzer.risk.tail import cvar_historic, cvar_parametric
+from portfolio_xray.models.covariance import ledoit_wolf
+from portfolio_xray.prices.panel import estimation_panel
+from portfolio_xray.risk.decomposition import decompose, diversification_metrics
+from portfolio_xray.risk.drawdown import analyse_panel, max_drawdown
+from portfolio_xray.risk.rolling import rolling_metrics
+from portfolio_xray.risk.tail import cvar_historic, cvar_parametric
 
 
 def to_frame(payload: dict[str, Any]) -> pd.DataFrame:

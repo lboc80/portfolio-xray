@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from portfolio_analyzer.cli import main
-from portfolio_analyzer.testing.fakes import activate
-from portfolio_analyzer.testing.scenario import reference_scenario
+from portfolio_xray.cli import main
+from portfolio_xray.testing.fakes import activate
+from portfolio_xray.testing.scenario import reference_scenario
 
 
 def test_analyze_command_runs_end_to_end(
@@ -72,7 +72,19 @@ def test_version() -> None:
     runner = CliRunner()
     result = runner.invoke(main, ["--version"])
     assert result.exit_code == 0
-    assert "portfolio-analyzer" in result.output
+    assert "portfolio-xray" in result.output
+
+
+def test_web_starts_the_page_on_this_computer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    calls: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: calls.append((app, kwargs)))
+    result = CliRunner().invoke(main, ["web", "--port", "9000"])
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        ("portfolio_xray.web.app:app", {"host": "127.0.0.1", "port": 9000, "workers": 1})
+    ]
 
 
 def test_sections_choose_what_the_report_holds(

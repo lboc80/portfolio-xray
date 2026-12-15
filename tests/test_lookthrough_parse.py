@@ -10,14 +10,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.lookthrough.parse import (
+from portfolio_xray.lookthrough.parse import (
     find_column,
     parse_holdings_table,
     parse_number,
     read_raw_table,
 )
-from portfolio_analyzer.testing.holdings_universe import fund_constituents
-from portfolio_analyzer.testing.issuer_fakes import (
+from portfolio_xray.testing.holdings_universe import fund_constituents
+from portfolio_xray.testing.issuer_fakes import (
     render_ishares_csv,
     render_ssga_xlsx,
     render_xtrackers_xlsx,

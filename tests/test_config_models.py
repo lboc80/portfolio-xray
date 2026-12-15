@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from portfolio_analyzer.config.models import (
+from portfolio_xray.config.models import (
     AppConfig,
     BondConfig,
     FrontierScenario,

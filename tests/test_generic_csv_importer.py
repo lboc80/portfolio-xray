@@ -5,17 +5,17 @@ from pathlib import Path
 
 import pytest
 
-from portfolio_analyzer.config import AppConfig
-from portfolio_analyzer.config.loader import load_config_dict
-from portfolio_analyzer.config.models import GenericCsvMapping
-from portfolio_analyzer.importers import (
+from portfolio_xray.config import AppConfig
+from portfolio_xray.config.loader import load_config_dict
+from portfolio_xray.config.models import GenericCsvMapping
+from portfolio_xray.importers import (
     DirectaImporter,
     ExportParseError,
     GenericCsvImporter,
     load_portfolio,
     select_importer,
 )
-from portfolio_analyzer.importers.generic_csv import parse_number
+from portfolio_xray.importers.generic_csv import parse_number
 
 LAYOUT_A = GenericCsvMapping(
     separator=",",

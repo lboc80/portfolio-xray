@@ -1,4 +1,4 @@
-# portfolio-analyzer — example configuration
+# portfolio-xray — example configuration
 #
 # This file describes the synthetic portfolio in examples/example_portfolio.csv.
 # Everything portfolio-specific lives here: the engine reads no ticker, ISIN,

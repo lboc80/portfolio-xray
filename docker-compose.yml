@@ -1,10 +1,13 @@
 # syntax=docker/compose:1
 #
-# Portfolio Analyser – Docker Compose stack
+# portfolio-xray – Docker Compose stack
 #
 # Usage:
 #   docker compose up --build
 #   Then open http://localhost:8080
+
+# fixed, so the image and container names do not depend on the folder's name
+name: portfolio-xray
 
 services:
   web:
@@ -39,10 +42,10 @@ services:
     # Reuses the image already built for the `web` service (it contains the
     # same package); never builds or pulls. Build it first with
     # `docker compose build web` (or `docker compose up --build`).
-    image: portfolio-analyzer-web:latest
+    image: portfolio-xray-web:latest
     pull_policy: never
-    entrypoint: ["portfolio-analyzer"]
-    working_dir: /app          # so examples/... resolves (the image default is /app/web)
+    entrypoint: ["portfolio-xray"]
+    working_dir: /app          # so examples/... resolves
     profiles: ["cli"]
     environment:
       MPLBACKEND: Agg

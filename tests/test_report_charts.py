@@ -12,11 +12,11 @@ import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
-from portfolio_analyzer.lookthrough.overlap import pairwise_overlap, venn_geometry
-from portfolio_analyzer.report import charts
-from portfolio_analyzer.report.i18n import Translator
-from portfolio_analyzer.report.model import Chart
-from portfolio_analyzer.report.renderers.chart_data import extract
+from portfolio_xray.lookthrough.overlap import pairwise_overlap, venn_geometry
+from portfolio_xray.report import charts
+from portfolio_xray.report.i18n import Translator
+from portfolio_xray.report.model import Chart
+from portfolio_xray.report.renderers.chart_data import extract
 from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
 
 
@@ -142,8 +142,8 @@ def test_report_pdf_embeds_the_charts(analysis: Any, tmp_path: Path) -> None:  #
 
     from pypdf import PdfReader
 
-    from portfolio_analyzer.report.model import Document, Section
-    from portfolio_analyzer.report.renderers.pdf import PdfRenderer
+    from portfolio_xray.report.model import Document, Section
+    from portfolio_xray.report.renderers.pdf import PdfRenderer
 
     t = Translator("en")
     chart = charts.fund_pie(analysis.values, t)

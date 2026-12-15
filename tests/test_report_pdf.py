@@ -9,8 +9,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from pypdf import PdfReader
 
-from portfolio_analyzer.report.i18n import Translator
-from portfolio_analyzer.report.model import (
+from portfolio_xray.report.i18n import Translator
+from portfolio_xray.report.model import (
     Bullets,
     Callout,
     Chart,
@@ -22,7 +22,7 @@ from portfolio_analyzer.report.model import (
     Section,
     table,
 )
-from portfolio_analyzer.report.renderers.pdf import PdfRenderer, wrap_line
+from portfolio_xray.report.renderers.pdf import PdfRenderer, wrap_line
 
 
 def pie() -> Figure:

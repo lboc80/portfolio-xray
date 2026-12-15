@@ -48,8 +48,8 @@ LISTED_TICKER = re.compile(r"\b[A-Z0-9]{2,6}\.(?:MI|DE|L|PA|AS)\b")
 SYNTHETIC_UNIVERSE = (
     "examples/example_portfolio.csv",
     "examples/config.example.yaml",
-    "src/portfolio_analyzer/testing/universe.py",
-    "src/portfolio_analyzer/testing/holdings_universe.py",
+    "src/portfolio_xray/testing/universe.py",
+    "src/portfolio_xray/testing/holdings_universe.py",
 )
 
 

@@ -27,7 +27,7 @@ at or above 80 %.
 ## Tests never use the network
 
 `pytest-socket` blocks every socket. Prices, holdings and rates come from the
-fakes in `portfolio_analyzer.testing` and from the reference scenario
+fakes in `portfolio_xray.testing` and from the reference scenario
 (`tests/fixtures/`). A test that needs data from a new source adds a fake for
 it; it does not call the real service.
 
@@ -46,7 +46,7 @@ list rather than working around it.
 ## Layout
 
 ```
-src/portfolio_analyzer/
+src/portfolio_xray/
   importers/     broker exports -> positions
   portfolio/     classification, weights, bounds
   prices/        price sources, history, proxies
@@ -57,6 +57,7 @@ src/portfolio_analyzer/
   pipeline.py    runs everything and returns a PortfolioAnalysis
   report/        document model, sections, charts, rules, PDF and Markdown renderers
   cli.py         the command line
+  web/           the local web page (FastAPI; the CSS is built from web/ at the root)
 ```
 
 The report is built in two steps: `report/sections.py` turns the analysis into
@@ -76,7 +77,7 @@ registered in `report/build.py`.
 
 ## A new language
 
-Copy `src/portfolio_analyzer/report/locales/en.yaml` to `<code>.yaml`,
+Copy `src/portfolio_xray/report/locales/en.yaml` to `<code>.yaml`,
 translate the values (quote a value that contains `: `), add the code to
 `ReportConfig.language` in `config/models.py`, and the parity test will tell
 you what is missing.

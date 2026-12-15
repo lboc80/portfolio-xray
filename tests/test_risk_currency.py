@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from portfolio_analyzer.risk.currency import exposure, exposure_metrics
+from portfolio_xray.risk.currency import exposure, exposure_metrics
 
 #: The reference run's catch-all currency key (Italian for "other") is renamed
 #: to "OTHER" here, on both sides of the comparison.

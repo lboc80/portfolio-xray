@@ -7,8 +7,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.prices.base import Interval, Period, PriceSeries
-from portfolio_analyzer.prices.cache import CacheKey, SeriesCache, fetch_through
+from portfolio_xray.prices.base import Interval, Period, PriceSeries
+from portfolio_xray.prices.cache import CacheKey, SeriesCache, fetch_through
 
 
 def _series(n: int = 5, start: str = "2025-06-02") -> pd.Series:

@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from portfolio_analyzer.lookthrough.facts_cache import CachedFacts
-from portfolio_analyzer.lookthrough.issuers.etfcompare import FundFacts
+from portfolio_xray.lookthrough.facts_cache import CachedFacts
+from portfolio_xray.lookthrough.issuers.etfcompare import FundFacts
 
 ISIN = "IE0000000009"
 FACTS = FundFacts("A fund", "Equity, World", "An index", "2010-01-01")

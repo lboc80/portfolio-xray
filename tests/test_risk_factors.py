@@ -30,11 +30,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.prices.base import Interval, Period
-from portfolio_analyzer.prices.cleaning import remove_transient_spikes
-from portfolio_analyzer.prices.resample import cut_and_resample
-from portfolio_analyzer.risk.factors import factor_betas
-from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
+from portfolio_xray.prices.base import Interval, Period
+from portfolio_xray.prices.cleaning import remove_transient_spikes
+from portfolio_xray.prices.resample import cut_and_resample
+from portfolio_xray.risk.factors import factor_betas
+from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
 
 #: The scenario serves this ETF from Yahoo with injected bad data (see
 #: ``tests/test_prices_splice.py``).
@@ -170,7 +170,7 @@ def test_factor_betas_matches_the_legacy(
 
 
 def test_assets_without_enough_data_get_beta_zero_and_a_diagnostic() -> None:
-    from portfolio_analyzer.diagnostics import Diagnostics
+    from portfolio_xray.diagnostics import Diagnostics
 
     rng = np.random.default_rng(7)
     index = pd.date_range("2020-01-03", periods=120, freq="W-FRI")

@@ -3,15 +3,15 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.instruments.exchanges import (
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.instruments.exchanges import (
     alternatives,
     exchange_suffix,
     suffix_currency,
     suffix_of,
 )
-from portfolio_analyzer.prices.base import PriceSeries
-from portfolio_analyzer.prices.resample import cut_and_resample, cut_period, resample
+from portfolio_xray.prices.base import PriceSeries
+from portfolio_xray.prices.resample import cut_and_resample, cut_period, resample
 
 
 def test_price_series_label() -> None:

@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.testing.fakes import (
+from portfolio_xray.testing.fakes import (
     FakeHttp,
     FakeYahoo,
     activate,
@@ -16,8 +16,8 @@ from portfolio_analyzer.testing.fakes import (
     justetf_routes,
     resample_like_yahoo,
 )
-from portfolio_analyzer.testing.synthetic import inject_transient_spike
-from portfolio_analyzer.testing.universe import AS_OF, FX_KEY, example_market
+from portfolio_xray.testing.synthetic import inject_transient_spike
+from portfolio_xray.testing.universe import AS_OF, FX_KEY, example_market
 
 
 @pytest.fixture(scope="module")

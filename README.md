@@ -1,4 +1,4 @@
-# portfolio-analyzer
+# portfolio-xray
 
 Broker-agnostic portfolio analysis. Give it the export of your broker account
 and it writes a PDF (and optionally a Markdown) report with:
@@ -18,7 +18,7 @@ The report is available in English and Italian. Every ticker, ISIN, bound,
 proxy and scenario comes from your configuration or is inferred from the
 export; nothing about a specific portfolio is hard-coded.
 
-> Not financial advice, see [DISCLAIMER.md](DISCLAIMER.md). The numbers are
+> Not financial advice, see [DISCLAIMER.md](https://github.com/lboc80/portfolio-xray/blob/master/DISCLAIMER.md). The numbers are
 > statistical estimates on historical data and on your own assumptions.
 
 ## What it looks like
@@ -28,21 +28,26 @@ portfolio, on simulated prices):
 
 | | | |
 |---|---|---|
-| ![Cover](examples/report-cover.png) | ![Allocation](examples/report-allocation.png) | ![Risk](examples/report-risk.png) |
-| ![Efficient frontier](examples/report-frontier.png) | ![Conclusions](examples/report-conclusions.png) | |
+| ![Cover](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-cover.png) | ![Allocation](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-allocation.png) | ![Risk](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-risk.png) |
+| ![Efficient frontier](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-frontier.png) | ![Conclusions](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-conclusions.png) | |
 
 ## Install
 
 Python 3.12 or later.
 
 ```bash
-pip install .
+pip install portfolio-xray            # the command line
+pip install "portfolio-xray[web]"     # also the local web page
+pip install "portfolio-xray[excel]"   # also holdings files in Excel format
 ```
+
+From a clone of the [repository](https://github.com/lboc80/portfolio-xray):
+`pip install .`
 
 ## Use
 
 ```bash
-portfolio-analyzer analyze my_portfolio.csv --config my_config.yaml
+portfolio-xray analyze my_portfolio.csv --config my_config.yaml
 ```
 
 This prints a summary in the terminal and writes
@@ -55,9 +60,9 @@ supported out of the box; any other CSV can be read with a
 The configuration is optional. Without it, the tool infers tickers (through
 OpenFIGI), bounds, cash-like funds and currency exposure from the export, and
 tells you what it inferred (`--check` shows that and stops). A YAML file
-overrides any of it; see [examples/config.example.yaml](examples/config.example.yaml)
+overrides any of it; see [examples/config.example.yaml](https://github.com/lboc80/portfolio-xray/blob/master/examples/config.example.yaml)
 for a complete, commented reference and
-[examples/example_portfolio.csv](examples/example_portfolio.csv) for the
+[examples/example_portfolio.csv](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.csv) for the
 export layout.
 
 Bonds, government or corporate, are recognised through OpenFIGI, which gives
@@ -69,11 +74,14 @@ perpetual bonds are left out. A `bonds:` entry gives the exact terms.
 ### What it can analyse
 
 It is built for **ETFs**. Prices come from justETF and Yahoo Finance, which
-cover what trades on an exchange; most mutual funds are not there, even though
-the fund company publishes their value every day. A mutual fund that does have
-prices is analysed, but usually without holdings for the look-through and, unless
-you configure `currency_exposure`, as if it were all in its quote currency.
-Bonds do not need a price history (see above).
+cover what trades on an exchange.
+
+**Most mutual funds cannot be analysed.** Their company publishes a value every
+day, but neither source carries its history, Borsa Italiana's fund pages give
+recent values only, and the program cannot read prices from a file of your own.
+A mutual fund that does have prices is analysed, but usually without holdings for
+the look-through and, unless you configure `currency_exposure`, as if it were all
+in its quote currency. Bonds do not need a price history (see above).
 
 A fund with no usable price history (fewer than 30 daily prices, and no proxy
 with data) is **left out**, as is a line that cannot be identified. The report
@@ -83,11 +91,13 @@ To include a fund, give it another `ticker:`, `ticker_alternatives:` or a
 the fund's. In a configuration of your own, a line that cannot be identified
 still stops the run unless you set `portfolio.unknown_isin: warn`.
 
-Try it with the bundled example (it downloads real prices and holdings):
+Try it with the example in the repository, a synthetic portfolio: download
+[example_portfolio.csv](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.csv) and
+[config.example.yaml](https://github.com/lboc80/portfolio-xray/blob/master/examples/config.example.yaml), then run
+(it downloads real prices and holdings):
 
 ```bash
-portfolio-analyzer analyze examples/example_portfolio.csv \
-  --config examples/config.example.yaml
+portfolio-xray analyze example_portfolio.csv --config config.example.yaml
 ```
 
 ### Options of `analyze`
@@ -113,7 +123,7 @@ charts as PNG files in a `_charts` folder next to it.
 ### Look-through as a CSV
 
 ```bash
-portfolio-analyzer holdings my_portfolio.csv --config my_config.yaml --out out/
+portfolio-xray holdings my_portfolio.csv --config my_config.yaml --out out/
 ```
 
 writes what your funds hold, company by company, to
@@ -121,9 +131,11 @@ writes what your funds hold, company by company, to
 
 ### Docker
 
+From a clone of the repository:
+
 ```bash
-docker build -t portfolio-analyzer .
-docker run --rm -v "$PWD/out:/out" portfolio-analyzer analyze examples/example_portfolio.csv \
+docker build -t portfolio-xray .
+docker run --rm -v "$PWD/out:/out" portfolio-xray analyze examples/example_portfolio.csv \
   --config examples/config.example.yaml --out /out
 ```
 
@@ -134,7 +146,7 @@ docker run --rm \
   -v "$PWD/my_portfolio.csv:/data/portfolio.csv:ro" \
   -v "$PWD/my_config.yaml:/data/config.yaml:ro" \
   -v "$PWD/out:/out" \
-  portfolio-analyzer analyze /data/portfolio.csv --config /data/config.yaml --out /out
+  portfolio-xray analyze /data/portfolio.csv --config /data/config.yaml --out /out
 ```
 
 ### Web interface
@@ -142,17 +154,18 @@ docker run --rm \
 A small local page to upload the export and download the same PDF report:
 
 ```bash
-pip install -e ".[web]"
-uvicorn main:app --app-dir web --port 8080
+pip install "portfolio-xray[web]"
+portfolio-xray web
 ```
 
-Then open <http://localhost:8080>. Without `PA_JOBS_DIR`, uploads and reports
+Then open <http://localhost:8080> (`--port` changes it). Without `PA_JOBS_DIR`, uploads and reports
 go to a temporary folder that is removed when the server stops. With Docker:
 `docker compose up --build`. The page has no login: keep it on your computer.
 
-The page uses [DaisyUI](https://daisyui.com), compiled into `web/static/app.css`
-so that nothing is loaded from the internet. After changing a template, rebuild
-it with Node 20 or later: `cd web && npm install && npm run build:css`.
+The page uses [DaisyUI](https://daisyui.com), compiled into
+`src/portfolio_xray/web/static/app.css` so that nothing is loaded from the
+internet. After changing a template, rebuild it with Node 20 or later:
+`cd web && npm install && npm run build:css`.
 
 ## Method in short
 
@@ -166,7 +179,7 @@ it with Node 20 or later: `cd web && npm install && npm run build:css`.
 - Overlap between funds is measured company by company, as the smaller of the
   two amounts held, so that it can be read as euro in common.
 
-The choices and their caveats are described in [docs/METHOD.md](docs/METHOD.md).
+The choices and their caveats are described in [docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md).
 
 ## Data sources and their terms
 
@@ -191,8 +204,8 @@ identifiers (ISINs, tickers) are sent to the services above.
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/lboc80/portfolio-xray/blob/master/CONTRIBUTING.md).
 
 ## License
 
-GNU Affero General Public License v3, see [LICENSE](LICENSE).
+GNU Affero General Public License v3, see [LICENSE](https://github.com/lboc80/portfolio-xray/blob/master/LICENSE).

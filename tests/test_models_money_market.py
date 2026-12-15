@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.models.money_market import money_market_yield
+from portfolio_xray.models.money_market import money_market_yield
 
 
 def _series(daily_rate: float, days: int = 200, end: str = "2025-06-30") -> pd.Series:
@@ -44,7 +44,7 @@ def test_falls_back_to_the_risk_free_rate(prices: pd.Series | None, reason: str)
 
 
 def test_matches_the_legacy_on_the_reference_scenario(reference: dict[str, Any]) -> None:
-    from portfolio_analyzer.testing.scenario import reference_scenario
+    from portfolio_xray.testing.scenario import reference_scenario
     from tests.test_prices_splice import make_fetch
 
     scenario = reference_scenario()

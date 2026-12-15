@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from portfolio_analyzer.portfolio.tax import gain_per_euro, sale_tax
+from portfolio_xray.portfolio.tax import gain_per_euro, sale_tax
 
 
 def test_gain_per_euro() -> None:

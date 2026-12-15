@@ -14,13 +14,14 @@ import pytest_socket
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-from portfolio_analyzer.pipeline import STAGES
-from portfolio_analyzer.report.i18n import Translator
-from portfolio_analyzer.testing.fakes import activate
-from portfolio_analyzer.testing.scenario import reference_scenario
+import portfolio_xray.web
+from portfolio_xray.pipeline import STAGES
+from portfolio_xray.report.i18n import Translator
+from portfolio_xray.testing.fakes import activate
+from portfolio_xray.testing.scenario import reference_scenario
 from tests.test_portfolio_infer import install, listings, world_answer  # noqa: F401  (fixture)
 
-WEB = Path(__file__).parent.parent / "web" / "main.py"
+WEB = Path(portfolio_xray.web.__file__).with_name("app.py")
 
 
 @pytest.fixture(autouse=True)

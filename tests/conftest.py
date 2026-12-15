@@ -2,7 +2,7 @@
 
 Network access is disabled for the whole suite via ``--disable-socket`` in
 ``pyproject.toml``; every external source is replaced by the fakes in
-``portfolio_analyzer.testing``.
+``portfolio_xray.testing``.
 """
 
 # ruff: noqa: E402
@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def _no_request_spacing(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fakes answer instantly; spacing requests to one host would only
     make the suite sleep."""
-    from portfolio_analyzer.prices.http import THROTTLE
+    from portfolio_xray.prices.http import THROTTLE
 
     monkeypatch.setattr(THROTTLE, "min_interval", 0.0)
 
@@ -64,7 +64,7 @@ def reference(fixtures_dir: Path) -> dict[str, object]:
 @pytest.fixture(scope="session")
 def example_config(examples_dir: Path):  # type: ignore[no-untyped-def]
     """The example configuration (matches the legacy config of the fixture)."""
-    from portfolio_analyzer.config import load_config
+    from portfolio_xray.config import load_config
 
     return load_config(examples_dir / "config.example.yaml").config
 

@@ -1,20 +1,20 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "portfolio-analyzer"
+name = "portfolio-xray"
 version = "0.1.0"
 description = "Broker-agnostic portfolio analysis suite: allocation, risk, stress, Monte Carlo, look-through and a PDF report."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Luca Bocchi" }]
 keywords = ["portfolio", "etf", "risk", "black-litterman", "mean-variance", "monte-carlo"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Financial and Insurance Industry",
-    "License :: OSI Approved :: GNU Affero General Public License v3 (AGPLv3)",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
     "Topic :: Office/Business :: Financial :: Investment",
@@ -64,16 +64,22 @@ dev = [
 ]
 
 [project.scripts]
-portfolio-analyzer = "portfolio_analyzer.cli:main"
+portfolio-xray = "portfolio_xray.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/lucabocchi/portfolio-analyzer"
+Homepage = "https://github.com/lboc80/portfolio-xray"
+Issues = "https://github.com/lboc80/portfolio-xray/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-portfolio_analyzer = ["report/locales/*.yaml", "py.typed"]
+portfolio_xray = [
+    "py.typed",
+    "report/locales/*.yaml",
+    "web/templates/*.html",
+    "web/static/*",
+]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
@@ -91,12 +97,12 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["N802", "N806"]
-# web/ is a FastAPI front end: File(...) as a default is how FastAPI declares uploads
-"web/**" = ["B008"]
+# the web package is a FastAPI front end: File(...) as a default is how FastAPI declares uploads
+"src/portfolio_xray/web/**" = ["B008"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
-files = ["src/portfolio_analyzer"]
+files = ["src/portfolio_xray"]
 strict = true
 warn_unreachable = true
 disallow_any_generics = true
@@ -115,7 +121,7 @@ markers = ["slow: end-to-end runs that take about a minute"]
 
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
-source = ["portfolio_analyzer"]
+source = ["portfolio_xray"]
 
 [tool.coverage.report]
 fail_under = 80

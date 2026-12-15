@@ -6,11 +6,11 @@ from typing import Any
 
 import pytest
 
-from portfolio_analyzer.config import AppConfig
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.importers import DirectaImporter, ExportParseError
-from portfolio_analyzer.importers.directa import parse_it_number
-from portfolio_analyzer.portfolio import (
+from portfolio_xray.config import AppConfig
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.importers import DirectaImporter, ExportParseError
+from portfolio_xray.importers.directa import parse_it_number
+from portfolio_xray.portfolio import (
     InstrumentType,
     UnknownInstrumentError,
     bond_values,

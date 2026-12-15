@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from portfolio_analyzer.config import AppConfig
-from portfolio_analyzer.report.metrics import Metrics, from_analysis
+from portfolio_xray.config import AppConfig
+from portfolio_xray.report.metrics import Metrics, from_analysis
 from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
 
 # legacy key -> Metrics field

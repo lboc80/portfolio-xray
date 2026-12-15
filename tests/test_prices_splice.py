@@ -12,13 +12,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.prices.base import Interval, Period
-from portfolio_analyzer.prices.cleaning import remove_transient_spikes
-from portfolio_analyzer.prices.resample import cut_and_resample
-from portfolio_analyzer.prices.splice import build_extended_panel, extend_with_proxy
-from portfolio_analyzer.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_analyzer.testing.universe import ETF_TICKER_BY_ISIN
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.prices.base import Interval, Period
+from portfolio_xray.prices.cleaning import remove_transient_spikes
+from portfolio_xray.prices.resample import cut_and_resample
+from portfolio_xray.prices.splice import build_extended_panel, extend_with_proxy
+from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
+from portfolio_xray.testing.universe import ETF_TICKER_BY_ISIN
 
 LEGACY_SOURCE = {"diretto": "direct"}
 PROXIES = {

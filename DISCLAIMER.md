@@ -1,6 +1,6 @@
 # Disclaimer
 
-`portfolio-analyzer` is an educational and informational tool. It is **not**
+`portfolio-xray` is an educational and informational tool. It is **not**
 financial advice, investment advice, tax advice or a recommendation to buy,
 sell or hold any security.
 

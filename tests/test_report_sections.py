@@ -9,11 +9,11 @@ from typing import Any
 import pytest
 from pypdf import PdfReader
 
-from portfolio_analyzer.config import AppConfig
-from portfolio_analyzer.diagnostics import Diagnostics
-from portfolio_analyzer.report import sections
-from portfolio_analyzer.report.i18n import Translator
-from portfolio_analyzer.report.model import (
+from portfolio_xray.config import AppConfig
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.report import sections
+from portfolio_xray.report.i18n import Translator
+from portfolio_xray.report.model import (
     Callout,
     Chart,
     Document,
@@ -21,8 +21,8 @@ from portfolio_analyzer.report.model import (
     Section,
     Table,
 )
-from portfolio_analyzer.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
-from portfolio_analyzer.report.renderers.pdf import PdfRenderer
+from portfolio_xray.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
+from portfolio_xray.report.renderers.pdf import PdfRenderer
 from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
 
 BUILDERS = {

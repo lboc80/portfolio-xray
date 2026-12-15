@@ -5,8 +5,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from portfolio_analyzer.lookthrough.currency import currency_of, exposure_from_holdings
-from portfolio_analyzer.lookthrough.issuers.etfcompare import parse_facts
+from portfolio_xray.lookthrough.currency import currency_of, exposure_from_holdings
+from portfolio_xray.lookthrough.issuers.etfcompare import parse_facts
 
 
 def test_country_to_currency_bucket() -> None:

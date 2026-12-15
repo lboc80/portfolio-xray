@@ -1,4 +1,4 @@
-"""Regression and unit tests for ``portfolio_analyzer.fixed_income``.
+"""Regression and unit tests for ``portfolio_xray.fixed_income``.
 
 The regression cases compare against the legacy numbers frozen in
 ``tests/fixtures/reference.json``: the single portfolio bond (a step-up BTP,
@@ -17,8 +17,8 @@ from datetime import date
 
 import pytest
 
-from portfolio_analyzer.config.models import BondConfig, StepUpPeriod
-from portfolio_analyzer.fixed_income import (
+from portfolio_xray.config.models import BondConfig, StepUpPeriod
+from portfolio_xray.fixed_income import (
     add_months,
     cash_flows,
     modified_duration,
