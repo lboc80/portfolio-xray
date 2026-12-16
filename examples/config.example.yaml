@@ -340,6 +340,9 @@ sources:
     enabled: true
     api_key_env: OPENFIGI_API_KEY
     cache_file: null
+  borsa_italiana:                     # terms of listed bonds the configuration does not describe
+    enabled: true
+    cache_days: 7
   price_cache_dir: null               # on-disk price cache (null = memory only)
   price_cache_days: 1
 

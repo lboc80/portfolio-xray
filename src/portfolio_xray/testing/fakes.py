@@ -29,6 +29,7 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
+import requests
 
 from portfolio_xray.testing.synthetic import SyntheticMarket
 
@@ -190,7 +191,7 @@ class FakeResponse:
             raise FakeHttpError(f"HTTP {self.status_code} for {self.url}")
 
 
-class FakeHttpError(OSError):
+class FakeHttpError(requests.HTTPError):
     """Raised by :meth:`FakeResponse.raise_for_status` like ``requests.HTTPError``."""
 
 

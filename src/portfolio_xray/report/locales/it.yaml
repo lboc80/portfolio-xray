@@ -241,6 +241,7 @@ diagnostics:
   fund_without_prices: "{isin} ({name}), EUR {value} ({share} del portafoglio): nessuno storico dei prezzi utilizzabile per {ticker}, quindi è esclusa. Per includerla indica sotto `instruments:` un altro `ticker:`, un `ticker_alternatives:` o un `proxy:`."
   bond_not_configured: "{isin} ({name}), EUR {value} ({share} del portafoglio), sembra un'obbligazione ma non è stato possibile trovarne le condizioni, quindi è esclusa; descrivila sotto `bonds:` in un file YAML."
   bond_step_up_approximate: "{name} ({isin}): le cedole crescono nel tempo. È calcolata con il primo tasso, {coupon}%, senza premio fedeltà, quindi il rendimento è sottostimato."
+  bond_rate_may_change: "{name} ({isin}): il tasso non è lo stesso per tutta la durata. È calcolata con quello di oggi, {coupon}%, senza variazioni future né premi, quindi il rendimento può essere impreciso."
   bond_inflation_approximate: "{name} ({isin}): indicizzata all'inflazione. È calcolata con la cedola reale, {coupon}%, senza inflazione."
   bond_variable_approximate: "{name} ({isin}): tasso variabile. È calcolata al {coupon}% fino alla scadenza."
   bond_foreign_currency: "{name} ({isin}): emessa in {currency}; il rischio di cambio non è conteggiato."

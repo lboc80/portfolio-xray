@@ -49,6 +49,7 @@ list rather than working around it.
 src/portfolio_xray/
   importers/     broker exports -> positions
   portfolio/     classification, weights, bounds
+  instruments/   ISIN to ticker (OpenFIGI), bond terms (Borsa Italiana)
   prices/        price sources, history, proxies
   fixed_income/  bond cash flows, yield, duration
   models/        mean-variance, Black-Litterman, Monte Carlo, stress, frontier

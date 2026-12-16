@@ -35,6 +35,7 @@ from portfolio_xray.fixed_income.duration import modified_duration
 from portfolio_xray.fixed_income.settlement import settlement_date
 from portfolio_xray.fixed_income.ytm import yield_to_maturity
 from portfolio_xray.importers.registry import load_portfolio
+from portfolio_xray.instruments.borsa_italiana import BorsaItaliana
 from portfolio_xray.instruments.currency import quote_currency
 from portfolio_xray.instruments.resolver import IsinResolver, overrides_from_config
 from portfolio_xray.lookthrough.aggregate import (
@@ -703,7 +704,12 @@ def infer_configuration(
     facts = CachedFacts(
         Path(lookthrough.holdings_dir) / "facts.json", lookthrough.cache_days, etfcompare.fund_facts
     )
-    return raw, complete_config(config, raw, resolver, diagnostics, facts=facts)
+    listed = None
+    if config.sources.borsa_italiana.enabled:
+        listed = BorsaItaliana(
+            Path(lookthrough.holdings_dir) / "bonds.json", config.sources.borsa_italiana.cache_days
+        )
+    return raw, complete_config(config, raw, resolver, diagnostics, facts=facts, listed=listed)
 
 
 def _has_prices(
@@ -968,7 +974,9 @@ def _reconcile_bonds(
         if value is None:
             continue
         ytm = yield_to_maturity(bond_cfg, value, settled)
-        duration = modified_duration(bond_cfg, value, settled)
+        duration = bond_cfg.duration
+        if duration is None:
+            duration = modified_duration(bond_cfg, value, settled)
         vol = bond_cfg.annual_vol if bond_cfg.annual_vol is not None else default_vol
         out.append(
             ReconciledBond(

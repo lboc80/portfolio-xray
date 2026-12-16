@@ -13,11 +13,13 @@ here, and every bond a :class:`BondConfig`, so ``analyze portfolio.csv`` runs wi
 * everything else (proxy, currency exposure, look-through sources) stays
   unset and falls back to the engine defaults.
 
-A line is a bond when OpenFIGI describes it with a coupon and a maturity
-(see :mod:`portfolio_xray.instruments.bonds`). A bond whose terms cannot
-be established is left out with a warning, and one whose description is not
-the whole story (rising coupons, inflation, resets, another currency) is
-modelled with a warning. Every decision is written to the diagnostics.
+A line without a ticker is taken for a bond when OpenFIGI describes it with a
+coupon and a maturity (see :mod:`portfolio_xray.instruments.bonds`) or its name
+says so. Its terms come from the ``listed`` lookup (Borsa Italiana) when it
+knows the bond, else from OpenFIGI's description. A bond whose terms cannot be
+established is left out with a warning, and one whose terms are not the whole
+story (rising coupons, inflation, resets, another currency) is modelled with a
+warning. Every decision is written to the diagnostics.
 """
 
 from __future__ import annotations
@@ -28,7 +30,13 @@ from datetime import date
 
 from portfolio_xray.config.models import AppConfig, BondConfig, InstrumentConfig
 from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.instruments.bonds import btp_query, infer_bond, parse_description
+from portfolio_xray.instruments.bonds import (
+    ListedBond,
+    btp_query,
+    infer_bond,
+    infer_listed_bond,
+    parse_description,
+)
 from portfolio_xray.instruments.resolver import IsinResolver
 from portfolio_xray.lookthrough.issuers.etfcompare import FundFacts
 from portfolio_xray.portfolio.schema import Portfolio, Position
@@ -44,6 +52,7 @@ __all__ = [
 #: Diagnostics about bonds modelled only approximately.
 BOND_NOTES = (
     "bond_step_up_approximate",
+    "bond_rate_may_change",
     "bond_inflation_approximate",
     "bond_variable_approximate",
     "bond_foreign_currency",
@@ -78,6 +87,7 @@ def complete_config(
     resolver: IsinResolver,
     diagnostics: Diagnostics,
     facts: Callable[[str], FundFacts | None] | None = None,
+    listed: Callable[[str], ListedBond | None] | None = None,
 ) -> AppConfig:
     """``config`` plus an inferred entry for every fund and bond it does not describe.
 
@@ -105,7 +115,7 @@ def complete_config(
         ticker = tickers.get(p.isin)
         if ticker is None:
             if existing is None and (p.isin in resolver.bonds or is_bond_like(p.name)):
-                bond = _bond(p, portfolio.total_value, resolver, as_of, diagnostics)
+                bond = _bond(p, portfolio.total_value, resolver, as_of, diagnostics, listed)
                 if bond is None:
                     skipped = True
                 else:
@@ -175,18 +185,28 @@ def complete_config(
 
 
 def _bond(
-    p: Position, total: float, resolver: IsinResolver, as_of: date, diagnostics: Diagnostics
+    p: Position,
+    total: float,
+    resolver: IsinResolver,
+    as_of: date,
+    diagnostics: Diagnostics,
+    listed: Callable[[str], ListedBond | None] | None,
 ) -> BondConfig | None:
     """The inferred entry for a bond line, with a note on what it approximates."""
+    terms = None if listed is None else listed(p.isin)
     text = resolver.bonds.get(p.isin)
-    if text is None and (query := btp_query(p.name)) is not None:
+    if text is None and terms is None and (query := btp_query(p.name)) is not None:
         found = resolver.search_government_bonds(query.issuer, query.first, query.last)
         text = query.pick(found, as_of)
         if text is not None:
             resolver.remember_bond(p.isin, text)
     description = None if text is None else parse_description(text, as_of)
-    bond = None if description is None else infer_bond(p, description)
-    if description is None or bond is None:
+    if terms is not None:
+        source, bond = "Borsa Italiana", infer_listed_bond(p, terms)
+    else:
+        source = "OpenFIGI"
+        bond = None if description is None else infer_bond(p, description)
+    if bond is None:
         size = position_size(p, total)
         diagnostics.warn(
             "bond_not_configured",
@@ -203,26 +223,39 @@ def _bond(
     diagnostics.info(
         "bond_inferred",
         f"{p.isin} ({p.name}): bond, coupon {context['coupon']}%, maturity {bond.maturity},"
-        f" nominal {bond.nominal:,.0f} (OpenFIGI)",
+        f" nominal {bond.nominal:,.0f} ({source})",
         maturity=bond.maturity.isoformat(),
         nominal=f"{bond.nominal:,.0f}",
         **context,
     )
-    if "VALR" in description.tags:
+    # both sources are asked what they know: a listing may not say a rate steps
+    # up, and OpenFIGI's tags may
+    tags = description.tags if description is not None else frozenset()
+    variable = (description is not None and description.variable) or (
+        terms is not None and terms.variable
+    )
+    if terms is not None and not variable and (terms.changing or "VALR" in tags):
+        diagnostics.warn(
+            "bond_rate_may_change",
+            f"{p.isin} ({p.name}): the rate is not the same for the whole life; modelled at"
+            f" today's, {context['coupon']}%, without later changes or premiums",
+            **context,
+        )
+    elif terms is None and "VALR" in tags:
         diagnostics.warn(
             "bond_step_up_approximate",
             f"{p.isin} ({p.name}): the coupon rises over time; modelled at the first rate,"
             f" {context['coupon']}%, without the loyalty premium, so its yield is understated",
             **context,
         )
-    if "ICPI" in description.tags:
+    if "ICPI" in tags or (terms is not None and terms.inflation):
         diagnostics.warn(
             "bond_inflation_approximate",
             f"{p.isin} ({p.name}): inflation-linked; modelled on its real coupon,"
             f" {context['coupon']}%, without inflation",
             **context,
         )
-    if description.variable:
+    if variable:
         diagnostics.warn(
             "bond_variable_approximate",
             f"{p.isin} ({p.name}): variable rate; modelled at {context['coupon']}% until maturity",

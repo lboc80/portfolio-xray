@@ -67,8 +67,8 @@ def render_draft(
     if config.bonds:
         out += [
             "",
-            "# Coupon and maturity come from OpenFIGI. Correct them here if a bond has",
-            "# rising coupons or a premium (see examples/config.example.yaml).",
+            "# Coupon and maturity come from Borsa Italiana or OpenFIGI. Correct them here",
+            "# if a bond has rising coupons or a premium (see examples/config.example.yaml).",
             "bonds:",
         ]
         for bond in config.bonds:

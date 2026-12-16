@@ -1,10 +1,12 @@
-"""Bond terms from OpenFIGI's description of a bond and the broker's line.
+"""Bond terms from a listing or a description, and the broker's line.
 
 OpenFIGI names a bond by issuer, coupon and maturity, e.g.
 ``BTPS 3.25 06/13/27 VALR``; ``V5.375`` is a coupon that will reset, ``F`` a
 floater and ``PERP`` a bond with no maturity. Coupon frequency, step-up
 schedules and premiums are not in it: the frequency follows the market's
-convention and the rest is reported as an approximation.
+convention and the rest is reported as an approximation. A listing on an
+exchange (see :mod:`portfolio_xray.instruments.borsa_italiana`) states the
+terms as :class:`ListedBond`, frequency included.
 """
 
 from __future__ import annotations
@@ -20,9 +22,11 @@ from portfolio_xray.portfolio.schema import Position
 __all__ = [
     "BondDescription",
     "BtpQuery",
+    "ListedBond",
     "btp_query",
     "has_bond_shape",
     "infer_bond",
+    "infer_listed_bond",
     "parse_description",
 ]
 
@@ -71,6 +75,22 @@ class BondDescription:
     maturity: date
     variable: bool
     tags: frozenset[str]
+
+
+@dataclass(frozen=True)
+class ListedBond:
+    """The terms an exchange publishes for a bond it lists."""
+
+    maturity: date
+    coupon_pct: float
+    """Annual coupon paid today, in percent (``0`` for a zero-coupon bond)."""
+    coupon_freq: int | None
+    """Coupons per year; ``None`` for a zero-coupon bond."""
+    accrual_start: date | None = None
+    variable: bool = False
+    inflation: bool = False
+    changing: bool = False
+    """The rate is scheduled to change, or follows a structure not modelled."""
 
 
 @dataclass(frozen=True)
@@ -148,19 +168,51 @@ def _frequency(isin: str, description: BondDescription) -> int:
     return 2 if description.issuer in _SEMIANNUAL_ISSUERS or isin.startswith("US") else 1
 
 
-def infer_bond(position: Position, description: BondDescription) -> BondConfig | None:
-    """A bond entry for ``position``, or ``None`` when its nominal cannot be told."""
+def _config(
+    position: Position,
+    maturity: date,
+    coupon_pct: float,
+    coupon_freq: int | None,
+    accrual_start: date | None = None,
+    duration: float | None = None,
+) -> BondConfig | None:
     nominal = _nominal(position)
     if nominal is None or nominal <= 0:
         return None
-    zero = description.coupon_pct == 0
+    zero = coupon_pct == 0
     return BondConfig(
         isin=position.isin,
         name=position.name,
         kind="zero_coupon" if zero else "fixed_coupon",
         nominal=nominal,
-        maturity=description.maturity,
-        coupon_pct=description.coupon_pct,
-        coupon_freq=None if zero else _frequency(position.isin, description),
+        maturity=maturity,
+        coupon_pct=coupon_pct,
+        coupon_freq=None if zero else coupon_freq,
+        accrual_start=accrual_start,
+        duration=duration,
         currency=position.currency,
     )
+
+
+def infer_bond(position: Position, description: BondDescription) -> BondConfig | None:
+    """A bond entry for ``position``, or ``None`` when its nominal cannot be told."""
+    return _config(
+        position,
+        description.maturity,
+        description.coupon_pct,
+        _frequency(position.isin, description),
+    )
+
+
+def infer_listed_bond(position: Position, terms: ListedBond) -> BondConfig | None:
+    """As :func:`infer_bond`, from the terms of a listing.
+
+    A floating rate is reset at each coupon, so the price moves with interest
+    rates for one coupon period at most, however far the maturity is: that
+    period is taken as the duration.
+    """
+    start = terms.accrual_start
+    if start is not None and start >= terms.maturity:
+        start = None
+    duration = 1 / terms.coupon_freq if terms.variable and terms.coupon_freq else None
+    return _config(position, terms.maturity, terms.coupon_pct, terms.coupon_freq, start, duration)

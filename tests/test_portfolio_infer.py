@@ -15,6 +15,7 @@ from portfolio_xray.config.draft import render_draft
 from portfolio_xray.config.models import InstrumentConfig
 from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.importers.registry import load_portfolio
+from portfolio_xray.instruments.borsa_italiana import BorsaItaliana
 from portfolio_xray.instruments.resolver import IsinResolver
 from portfolio_xray.lookthrough.issuers.etfcompare import FundFacts
 from portfolio_xray.pipeline import run_analysis
@@ -34,6 +35,14 @@ WORLD, SMALL, CASH, BOND, GHOST = (
     "IT0000000015",
     "XS0000000019",
 )
+
+
+@pytest.fixture(autouse=True)
+def _nothing_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Borsa Italiana lists none of these bonds (see ``test_borsa_italiana``)."""
+    monkeypatch.setattr(BorsaItaliana, "_fetch", lambda self, isin: None)
+
+
 _EXCHANGE_OF_SUFFIX = {".DE": "GY", ".MI": "IM"}
 
 

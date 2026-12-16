@@ -8,14 +8,12 @@ an entry past its time-to-live is refetched, a failed lookup is not stored
 
 from __future__ import annotations
 
-import json
-import os
-import tempfile
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from portfolio_xray.json_store import read_entries, write_entries
 from portfolio_xray.lookthrough.issuers.etfcompare import FundFacts
 
 __all__ = ["CachedFacts"]
@@ -48,7 +46,7 @@ class CachedFacts:
         facts = self.fetch(isin)
         if facts is not None:
             entries[isin] = {"stored_at": self.now().isoformat(), "facts": asdict(facts)}
-            self._save(entries)
+            write_entries(self.path, entries)
         return facts
 
     def _fresh(self, entry: dict[str, object] | None) -> FundFacts | None:
@@ -66,28 +64,5 @@ class CachedFacts:
 
     def _load(self) -> dict[str, dict[str, object]]:
         if self._entries is None:
-            self._entries = {}
-            try:
-                raw = json.loads(self.path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                raw = None
-            if isinstance(raw, dict):
-                self._entries = {k: v for k, v in raw.items() if isinstance(v, dict)}
+            self._entries = read_entries(self.path)
         return self._entries
-
-    def _save(self, entries: dict[str, dict[str, object]]) -> None:
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp_name = tempfile.mkstemp(
-                prefix=self.path.name, suffix=".tmp", dir=self.path.parent
-            )
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    json.dump(dict(sorted(entries.items())), fh, indent=2, sort_keys=True)
-                    fh.write("\n")
-                os.replace(tmp_name, self.path)
-            except BaseException:
-                Path(tmp_name).unlink(missing_ok=True)
-                raise
-        except OSError:
-            pass

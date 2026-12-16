@@ -173,6 +173,7 @@ diagnostics:
   fund_without_prices: "{isin} ({name}), EUR {value} ({share} of the portfolio): no usable price history for {ticker}, so it is left out. To include it, set another `ticker:`, `ticker_alternatives:` or a `proxy:` under `instruments:`."
   bond_not_configured: "{isin} ({name}), EUR {value} ({share} of the portfolio), looks like a bond but its terms could not be established, so it is left out; describe it under `bonds:` in a YAML file."
   bond_step_up_approximate: "{name} ({isin}): the coupon rises over time. It is modelled at the first rate, {coupon}%, without the loyalty premium, so its yield is understated."
+  bond_rate_may_change: "{name} ({isin}): the rate is not the same for the whole life. It is modelled at today's rate, {coupon}%, without later changes or premiums, so its yield may be off."
   bond_inflation_approximate: "{name} ({isin}): inflation-linked. It is modelled on its real coupon, {coupon}%, without inflation."
   bond_variable_approximate: "{name} ({isin}): variable rate. It is modelled at {coupon}% until maturity."
   bond_foreign_currency: "{name} ({isin}): issued in {currency}; its currency risk is not counted."

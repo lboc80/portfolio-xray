@@ -26,6 +26,7 @@ __all__ = [
     "BlackLittermanConfig",
     "BondConfig",
     "BondKind",
+    "BorsaItalianaConfig",
     "BoundsMode",
     "EtfCompareSource",
     "FactorShock",
@@ -471,6 +472,12 @@ class OpenFigiConfig(_Model):
     """JSON file caching ISIN → ticker answers."""
 
 
+class BorsaItalianaConfig(_Model):
+    enabled: bool = True
+    """Ask Borsa Italiana for the terms of the bonds it lists."""
+    cache_days: int = Field(default=7, ge=0)
+
+
 class SourcesConfig(_Model):
     etf_price_sources: list[Literal["justetf", "yahoo"]] = ["justetf", "yahoo"]
     """Price sources for the portfolio instruments, in order of preference."""
@@ -478,6 +485,7 @@ class SourcesConfig(_Model):
     ticker_currency_overrides: dict[str, str] = {}
     """Quote currency of tickers the exchange-suffix rule gets wrong."""
     openfigi: OpenFigiConfig = OpenFigiConfig()
+    borsa_italiana: BorsaItalianaConfig = BorsaItalianaConfig()
     price_cache_dir: str | None = None
     price_cache_days: int = 1
 

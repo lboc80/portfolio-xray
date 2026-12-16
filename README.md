@@ -65,11 +65,14 @@ for a complete, commented reference and
 [examples/example_portfolio.csv](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.csv) for the
 export layout.
 
-Bonds, government or corporate, are recognised through OpenFIGI, which gives
-their coupon and maturity; the nominal held comes from the export. Rising
+Bonds, government or corporate, need no configuration. Their coupon, maturity
+and coupon frequency come from Borsa Italiana when the bond trades on MOT or
+EuroTLX, else from OpenFIGI; the nominal held comes from the export. Rising
 coupons, loyalty premiums, inflation indexation and currency risk are not
-modelled, and the report says so for each bond concerned. Floating-rate and
-perpetual bonds are left out. A `bonds:` entry gives the exact terms.
+modelled, and the report says so for each bond concerned. A floating-rate bond
+listed on Borsa Italiana is modelled at today's rate, with a duration of one
+coupon period; other floating-rate bonds and perpetual ones are left out. A
+`bonds:` entry gives the exact terms.
 
 ### What it can analyse
 
@@ -188,6 +191,8 @@ The tool does not ship any market data. When you run it, it asks:
 - **Yahoo Finance** (through `yfinance`) for prices;
 - **OpenFIGI** to resolve ISINs to tickers (optional, an API key is read from
   the environment variable named in the configuration);
+- **Borsa Italiana's public pages** for the terms of the bonds it lists (turn it
+  off with `sources.borsa_italiana.enabled: false`);
 - **ETF issuers' public pages** (iShares, Xtrackers, SPDR, and others),
   **justETF**, **etfcompare.eu** and the **ECB** data portal, for holdings,
   fund facts and rates.
@@ -199,8 +204,9 @@ downloads), and do not redistribute the downloaded data. You can avoid any
 issuer by supplying the holdings as files in the `holdings_dir` folder. The
 test suite never contacts the network.
 
-Your portfolio file and configuration stay on your machine; only fund
-identifiers (ISINs, tickers) are sent to the services above.
+Your portfolio file and configuration stay on your machine; only the
+identifiers of your funds and bonds (ISINs, tickers) are sent to the services
+above.
 
 ## Development
 
