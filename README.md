@@ -1,4 +1,4 @@
-# portfolio-xray
+# <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/lboc80/portfolio-xray/master/logo/logo-dark.svg"><img src="https://raw.githubusercontent.com/lboc80/portfolio-xray/master/logo/logo-light.svg" alt="portfolio-xray" width="420"></picture>
 
 Broker-agnostic portfolio analysis. Give it the export of your broker account
 and it writes a PDF (and optionally a Markdown) report with:
