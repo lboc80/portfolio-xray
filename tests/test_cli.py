@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -85,6 +86,13 @@ def test_web_starts_the_page_on_this_computer(monkeypatch: pytest.MonkeyPatch) -
     assert calls == [
         ("portfolio_xray.web.app:app", {"host": "127.0.0.1", "port": 9000, "workers": 1})
     ]
+
+
+def test_web_without_its_extras_says_what_to_install(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "uvicorn", None)  # makes the import fail
+    result = CliRunner().invoke(main, ["web"])
+    assert result.exit_code == 1
+    assert 'pip install "portfolio-xray[web]"' in " ".join(result.output.split())
 
 
 def test_sections_choose_what_the_report_holds(

@@ -200,7 +200,8 @@ def web(host: str, port: int) -> None:
         import uvicorn
     except ImportError as exc:
         Console().print(
-            '[bold red]The web page needs its extras:[/] pip install "portfolio-xray[web]"'
+            # rich would read an unescaped "[web]" as markup and drop it
+            '[bold red]The web page needs its extras:[/] pip install "portfolio-xray\\[web]"'
         )
         raise SystemExit(1) from exc
     uvicorn.run("portfolio_xray.web.app:app", host=host, port=port, workers=1)
