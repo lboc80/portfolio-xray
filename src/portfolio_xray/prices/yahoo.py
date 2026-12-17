@@ -61,6 +61,11 @@ def extract_close(raw: pd.DataFrame) -> pd.Series:
     return px.dropna()
 
 
+def _pause(seconds: float) -> None:
+    """Default wait between requests; the tests replace it, their sources are fakes."""
+    time.sleep(seconds)
+
+
 class YahooProvider:
     """``PriceProvider`` backed by ``yfinance.download``.
 
@@ -83,12 +88,12 @@ class YahooProvider:
         self,
         diagnostics: Diagnostics | None = None,
         attempts: int = 3,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], None] | None = None,
         alternatives: Mapping[str, list[str]] | None = None,
     ) -> None:
         self.diagnostics: Diagnostics = Diagnostics() if diagnostics is None else diagnostics
         self.attempts = attempts
-        self.sleep = sleep
+        self.sleep = sleep if sleep is not None else _pause
         self.alternatives: dict[str, list[str]] = {
             k: list(v) for k, v in (alternatives or {}).items()
         }

@@ -41,6 +41,11 @@ RETRY_SLEEPS: tuple[float, float, float] = (1, 3, 0)
 POLITENESS_SLEEP = 0.3
 
 
+def _pause(seconds: float) -> None:
+    """Default wait between requests; the tests replace it, their sources are fakes."""
+    time.sleep(seconds)
+
+
 class JustEtfProvider:
     """Daily total-return series per ISIN, in EUR, from justETF."""
 
@@ -50,11 +55,11 @@ class JustEtfProvider:
         self,
         diagnostics: Diagnostics | None = None,
         today: date | None = None,
-        sleep: Callable[[float], None] = time.sleep,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.diagnostics = diagnostics if diagnostics is not None else Diagnostics()
         self._today = today
-        self._sleep = sleep
+        self._sleep = sleep if sleep is not None else _pause
         self._session: requests.Session | None = None
         self._raw: dict[str, pd.Series | None] = {}
 

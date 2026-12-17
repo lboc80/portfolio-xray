@@ -25,4 +25,4 @@ jobs:
       - name: Type-check
         run: mypy src/portfolio_xray
       - name: Test (no network)
-        run: pytest -q --disable-socket
+        run: pytest -q --disable-socket -n auto --dist loadfile

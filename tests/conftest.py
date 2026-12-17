@@ -9,6 +9,7 @@ Network access is disabled for the whole suite via ``--disable-socket`` in
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterator
 
 # Never write __pycache__ during test runs, whatever launched pytest (shell,
 # VS Code test discovery, CI). Must run before any other import so that
@@ -27,13 +28,19 @@ import yfinance.shared  # noqa: F401
 ROOT = Path(__file__).resolve().parent.parent
 
 
-@pytest.fixture(autouse=True)
-def _no_request_spacing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The fakes answer instantly; spacing requests to one host would only
-    make the suite sleep."""
+@pytest.fixture(autouse=True, scope="session")
+def _no_waiting() -> Iterator[None]:
+    """The sources are fakes, so there is nobody to be polite to: no spacing
+    between requests to one host, no politeness or retry pauses. Session scope,
+    so it is in place before the module fixtures run."""
+    from portfolio_xray.prices import justetf, yahoo
     from portfolio_xray.prices.http import THROTTLE
 
-    monkeypatch.setattr(THROTTLE, "min_interval", 0.0)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(THROTTLE, "min_interval", 0.0)
+        patch.setattr(justetf, "_pause", lambda _seconds: None)
+        patch.setattr(yahoo, "_pause", lambda _seconds: None)
+        yield
 
 
 @pytest.fixture(scope="session")

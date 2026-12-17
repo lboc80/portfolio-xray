@@ -21,7 +21,8 @@ mypy src
 pytest -m "not slow" --cov
 ```
 
-The full suite takes a few minutes. `--cov` also checks that line coverage stays
+The full suite takes about a minute; add `-n 4 --dist loadfile` to run it in
+parallel. `--cov` also checks that line coverage stays
 at or above 80 %.
 
 ## Tests never use the network
