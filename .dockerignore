@@ -18,3 +18,13 @@ ARCHITECTURE.md
 Dockerfile
 .dockerignore
 **/node_modules/
+.data/
+out/
+dist/
+build/
+*.egg-info/
+logo/
+examples/*.png
+*.jpeg
+*.jpg
+2d-grey.png

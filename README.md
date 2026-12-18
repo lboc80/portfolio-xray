@@ -134,11 +134,11 @@ writes what your funds hold, company by company, to
 
 ### Docker
 
-From a clone of the repository:
+The image `lboc80/portfolio-xray` holds the command line and the web page
+(Linux, `amd64` and `arm64`). Try it on the bundled example:
 
 ```bash
-docker build -t portfolio-xray .
-docker run --rm -v "$PWD/out:/out" portfolio-xray analyze examples/example_portfolio.csv \
+docker run --rm -v "$PWD/out:/out" lboc80/portfolio-xray analyze examples/example_portfolio.csv \
   --config examples/config.example.yaml --out /out
 ```
 
@@ -149,8 +149,17 @@ docker run --rm \
   -v "$PWD/my_portfolio.csv:/data/portfolio.csv:ro" \
   -v "$PWD/my_config.yaml:/data/config.yaml:ro" \
   -v "$PWD/out:/out" \
-  portfolio-xray analyze /data/portfolio.csv --config /data/config.yaml --out /out
+  lboc80/portfolio-xray analyze /data/portfolio.csv --config /data/config.yaml --out /out
 ```
+
+The web page, reachable from your computer only:
+
+```bash
+docker run --rm -p 127.0.0.1:8080:8080 lboc80/portfolio-xray web --host 0.0.0.0
+```
+
+To build the image yourself, run `docker build -t portfolio-xray .` in a clone
+of the repository.
 
 ### Web interface
 
@@ -162,8 +171,8 @@ portfolio-xray web
 ```
 
 Then open <http://localhost:8080> (`--port` changes it). Without `PA_JOBS_DIR`, uploads and reports
-go to a temporary folder that is removed when the server stops. With Docker:
-`docker compose up --build`. The page has no login: keep it on your computer.
+go to a temporary folder that is removed when the server stops. With Docker, see above or run
+`docker compose up --build` from a clone. The page has no login: keep it on your computer.
 
 The page uses [DaisyUI](https://daisyui.com), compiled into
 `src/portfolio_xray/web/static/app.css` so that nothing is loaded from the

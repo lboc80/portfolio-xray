@@ -11,9 +11,9 @@ name: portfolio-xray
 
 services:
   web:
-    build:
-      context: .
-      dockerfile: web/Dockerfile
+    build: .
+    image: portfolio-xray:local
+    command: ["web", "--host", "0.0.0.0", "--port", "8080"]
     ports:
       - "127.0.0.1:8080:8080"   # this computer only: uploads are personal data
     environment:
@@ -26,7 +26,11 @@ services:
       - pa_jobs:/app/jobs
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=5)"
       interval: 30s
       timeout: 10s
       retries: 3
@@ -39,12 +43,11 @@ services:
   #   docker compose run --rm cli analyze /data/portfolio.csv \
   #     --config /data/config.yaml --json /out/result.json
   cli:
-    # Reuses the image already built for the `web` service (it contains the
-    # same package); never builds or pulls. Build it first with
-    # `docker compose build web` (or `docker compose up --build`).
-    image: portfolio-xray-web:latest
+    # Reuses the image built for the `web` service (same package); never
+    # builds or pulls. Build it first with `docker compose build web`
+    # (or `docker compose up --build`).
+    image: portfolio-xray:local
     pull_policy: never
-    entrypoint: ["portfolio-xray"]
     working_dir: /app          # so examples/... resolves
     profiles: ["cli"]
     environment:
