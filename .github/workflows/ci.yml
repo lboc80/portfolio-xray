@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]   # the releases (pypi.yml, docker.yml) wait for this run
   pull_request:
 
 jobs:

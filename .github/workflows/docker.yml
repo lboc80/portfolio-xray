@@ -1,30 +1,39 @@
 name: Docker image
 
-# Publishes the image to Docker Hub when a version tag (v0.1.0, ...) is pushed.
+# Publishes the image to Docker Hub when a version tag (v0.1.0, ...) is pushed,
+# once the CI run of that tag has finished successfully.
 # Needs, in the repository settings (Settings → Secrets and variables → Actions):
 #   variable DOCKERHUB_USERNAME   the Docker Hub account that owns the image
 #   secret   DOCKERHUB_TOKEN      an access token with Read & Write on the repository
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: ["v*"]   # for a tag push, the "branch" of the run is the tag
 
 permissions:
   contents: read
 
 jobs:
   publish:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     env:
       IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/portfolio-xray
+      TAG: ${{ github.event.workflow_run.head_branch }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: The tag must match the package version
         run: |
           version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME does not match pyproject.toml version $version"
+          if [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG does not match pyproject.toml version $version"
             exit 1
           fi
 
@@ -40,9 +49,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
+          # the run belongs to the default branch, so the tag is given explicitly
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
             type=raw,value=latest
 
       - uses: docker/build-push-action@v6
