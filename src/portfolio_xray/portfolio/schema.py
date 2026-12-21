@@ -3,7 +3,7 @@
 Every importer produces a :class:`Portfolio`; every analysis consumes one.
 Positions are identified by ISIN. The instrument type is assigned by
 ``portfolio.aggregate.classify`` from the configuration (an importer only
-knows what the broker export says), so a freshly imported position is
+knows what the portfolio file says), so a freshly imported position is
 ``InstrumentType.UNKNOWN``.
 
 Monetary amounts are in the portfolio currency (EUR by default). Bond prices
@@ -38,7 +38,7 @@ class InstrumentType(str, Enum):
 
 
 class Position(BaseModel):
-    """One line of a broker export."""
+    """One position of the portfolio file."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -48,7 +48,7 @@ class Position(BaseModel):
     value: float
     """Current market value of the position in the portfolio currency."""
     price: float | None = Field(default=None, ge=0)
-    """Last price as reported by the broker (per unit; per 100 for bonds)."""
+    """Last price given by the file (per unit; per 100 for bonds)."""
     average_cost: float | None = Field(default=None, ge=0)
     """Average purchase price, same convention as ``price``."""
     currency: str = Field(default="EUR", min_length=3, max_length=3)
@@ -74,14 +74,16 @@ class Portfolio(BaseModel):
 
     positions: tuple[Position, ...]
     total_value: float
-    """Portfolio value declared in the export header; falls back to the sum
-    of positions plus ``cash`` when the export declares none."""
+    """Value of the positions plus ``cash``."""
     cash: float = 0.0
     """Cash not represented by a position (``total_value`` minus positions)."""
     extraction_date: datetime | None = None
+    """When the positions were extracted (naive, UTC)."""
+    label: str | None = None
+    """Name of the portfolio given by the input file (shown in the report)."""
     currency: str = Field(default="EUR", min_length=3, max_length=3)
     source: str | None = None
-    """Importer that produced the snapshot (e.g. ``"directa"``)."""
+    """Format the snapshot was read from (e.g. ``"standard"``)."""
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Portfolio:
@@ -145,6 +147,7 @@ class Portfolio(BaseModel):
         extraction_date: datetime | None = None,
         currency: str = "EUR",
         source: str | None = None,
+        label: str | None = None,
     ) -> Portfolio:
         """Build a portfolio deriving ``cash`` from the declared total (or a
         zero-cash portfolio when no total is declared)."""
@@ -157,4 +160,5 @@ class Portfolio(BaseModel):
             extraction_date=extraction_date,
             currency=currency,
             source=source,
+            label=label,
         )

@@ -1,36 +1,14 @@
-"""Importer interface.
+"""The error raised when a portfolio file cannot be read.
 
-An importer turns a broker export into a :class:`~portfolio_xray.portfolio.Portfolio`
-of *unclassified* positions. It knows the file layout and nothing else: no
-configuration, no instrument types, no network.
+Reading a file gives a :class:`~portfolio_xray.portfolio.Portfolio` of
+*unclassified* positions: the reader knows the file layout and nothing else
+(no configuration, no instrument types, no network).
 """
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Protocol, runtime_checkable
-
-from portfolio_xray.portfolio.schema import Portfolio
-
-__all__ = ["ExportParseError", "Importer"]
+__all__ = ["ExportParseError"]
 
 
 class ExportParseError(ValueError):
-    """The export could not be parsed."""
-
-
-@runtime_checkable
-class Importer(Protocol):
-    name: str
-
-    def sniff(self, text: str) -> bool:
-        """Whether ``text`` looks like an export this importer understands."""
-        ...
-
-    def parse(self, text: str) -> Portfolio:
-        """Parse the decoded export."""
-        ...
-
-    def load(self, path: str | Path) -> Portfolio:
-        """Read and parse a file."""
-        ...
+    """The portfolio file could not be read."""

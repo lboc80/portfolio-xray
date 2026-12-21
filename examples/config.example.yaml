@@ -1,10 +1,11 @@
 # portfolio-xray — example configuration
 #
-# This file describes the synthetic portfolio in examples/example_portfolio.csv.
+# This file describes the synthetic portfolio in examples/example_portfolio.csv
+# (the same portfolio as example_portfolio.json and example_portfolio.yaml).
 # Everything portfolio-specific lives here: the engine reads no ticker, ISIN,
 # bound, proxy, bond or scenario from its own code.
 #
-# Keys under `instruments:` are ISINs (the identifier every broker export
+# Keys under `instruments:` are ISINs (the identifier every portfolio file
 # carries). The `ticker` is the price symbol in Yahoo Finance style; when it
 # is omitted the ISIN is resolved through OpenFIGI (optional API key in the
 # environment variable named by `sources.openfigi.api_key_env`).
@@ -14,7 +15,6 @@
 # suite never contacts them.
 
 portfolio:
-  importer: auto            # auto | directa | generic_csv
   unknown_isin: error       # error: stop on an unconfigured ISIN; warn: skip it
   currency: EUR
 

@@ -245,12 +245,12 @@ def test_pipeline_without_views_uses_the_prior(
 
 def unvalued(examples_dir: Path, **changes: Any) -> Any:
     """The example portfolio as it comes from the manual form: no value, no price."""
-    from portfolio_xray.importers.directa import DirectaImporter
+    from portfolio_xray.importers import load_portfolio
     from portfolio_xray.portfolio.schema import Portfolio
 
     positions = tuple(
         p.model_copy(update={"value": 0.0, "price": None, **changes})
-        for p in DirectaImporter().load(examples_dir / "example_portfolio.csv").positions
+        for p in load_portfolio(examples_dir / "example_portfolio.csv").positions
     )
     return Portfolio(positions=positions, total_value=0.0, cash=0.0)
 
@@ -314,8 +314,8 @@ def test_positions_that_have_a_value_are_left_alone(
     scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
 ) -> None:
     from portfolio_xray.diagnostics import Diagnostics
-    from portfolio_xray.importers.directa import DirectaImporter
+    from portfolio_xray.importers import load_portfolio
     from portfolio_xray.pipeline import _value_from_market
 
-    raw = DirectaImporter().load(examples_dir / "example_portfolio.csv")
+    raw = load_portfolio(examples_dir / "example_portfolio.csv")
     assert _value_from_market(raw, example_config, Diagnostics()) is raw

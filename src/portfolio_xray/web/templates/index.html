@@ -48,7 +48,8 @@
       <form class="flex flex-col gap-2" method="POST" action="/analyze" enctype="multipart/form-data">
         <fieldset class="fieldset">
           <legend class="fieldset-legend">{{ t("web.portfolio") }} <span class="text-error">*</span></legend>
-          <input class="file-input file-input-primary w-full" type="file" name="csv_file" accept=".csv,.txt" aria-label="{{ t('web.portfolio') }}" required />
+          <input class="file-input file-input-primary w-full" type="file" name="portfolio_file" accept=".csv,.txt,.json,.yaml,.yml" aria-label="{{ t('web.portfolio') }}" required />
+          <p class="label whitespace-normal">{{ t("web.portfolio_hint") }}</p>
         </fieldset>
 
         <fieldset class="fieldset">

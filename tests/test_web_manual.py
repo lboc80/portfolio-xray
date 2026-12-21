@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
-from portfolio_xray.importers.generic_csv import GenericCsvImporter
-from portfolio_xray.web.manual import MAPPING, Row, RowError, check, to_csv
+from portfolio_xray.importers import StandardImporter
+from portfolio_xray.web.manual import Row, RowError, check, to_csv
 
 
 def test_blank_rows_are_dropped_and_isins_put_in_capitals() -> None:
@@ -47,7 +49,7 @@ def test_too_many_rows_are_refused() -> None:
 def test_a_comma_can_mark_the_decimals() -> None:
     rows, errors = check([Row("IE00B4L5Y983", "", "2,5", "10,25")])
     assert errors == []
-    portfolio = GenericCsvImporter(MAPPING).parse(to_csv(rows))
+    portfolio = StandardImporter().parse(to_csv(rows))
     assert (portfolio.positions[0].quantity, portfolio.positions[0].average_cost) == (2.5, 10.25)
 
 
@@ -59,8 +61,19 @@ def test_the_importer_reads_back_what_was_typed() -> None:
         ]
     )
     assert errors == []
-    portfolio = GenericCsvImporter(MAPPING).parse(to_csv(rows))
+    portfolio = StandardImporter().parse(to_csv(rows))
     assert [(p.isin, p.name, p.quantity, p.average_cost, p.value) for p in portfolio.positions] == [
         ("IE00B4L5Y983", 'Fund; "A", Inc', 10.0, 100.0, 0.0),  # no value: the market gives it
         ("IT0005547408", "IT0005547408", 5000.0, 101.5, 0.0),
     ]
+
+
+def test_the_file_is_in_the_portfolio_xray_format() -> None:
+    rows, _ = check([Row("IE00B4L5Y983", "World", "10", "100")])
+    text = to_csv(rows, now=datetime(2026, 12, 21, 10, 30))
+    lines = text.splitlines()
+    assert lines[0] == "2026-12-21T10:30:00Z"
+    assert lines[1].startswith("instrument;ticker;isin;price;")
+    portfolio = StandardImporter().parse(text)
+    assert portfolio.extraction_date == datetime(2026, 12, 21, 10, 30)
+    assert portfolio.label is None and portfolio.cash == 0.0

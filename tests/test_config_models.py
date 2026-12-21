@@ -10,7 +10,6 @@ from portfolio_xray.config.models import (
     AppConfig,
     BondConfig,
     FrontierScenario,
-    GenericCsvMapping,
     InstrumentConfig,
     ModelConfig,
     StaticSource,
@@ -174,10 +173,6 @@ def test_views_scenarios_sources() -> None:
         sector="Information Technology",
     )
     assert static.type == "static" and static.note is None
-    with pytest.raises(ValidationError, match="lacks columns"):
-        GenericCsvMapping(columns={"isin": "ISIN"})
-    ok = GenericCsvMapping(columns={"isin": "ISIN", "quantity": "Qty", "value": "Value"})
-    assert ok.separator == "," and ok.decimal == "."
 
 
 def test_app_config_lookups() -> None:

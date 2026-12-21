@@ -14,7 +14,7 @@ from portfolio_xray.config import AppConfig, load_config
 from portfolio_xray.config.draft import render_draft
 from portfolio_xray.config.models import InstrumentConfig
 from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.importers.registry import load_portfolio
+from portfolio_xray.importers import load_portfolio
 from portfolio_xray.instruments.borsa_italiana import BorsaItaliana
 from portfolio_xray.instruments.resolver import IsinResolver
 from portfolio_xray.lookthrough.issuers.etfcompare import FundFacts
@@ -154,7 +154,7 @@ def test_complete_config_is_a_no_op_for_a_described_portfolio(examples_dir: Path
     from portfolio_xray.config import load_config
 
     config = load_config(examples_dir / "config.example.yaml").config
-    raw = load_portfolio(examples_dir / "example_portfolio.csv", config)
+    raw = load_portfolio(examples_dir / "example_portfolio.csv")
     fake = FakeOpenFigi()
     diag = Diagnostics()
     assert complete_config(config, raw, resolver(fake, diag, config), diag) is config
@@ -219,7 +219,7 @@ def test_a_fund_without_prices_is_left_out_and_the_rest_analysed(
     install(monkeypatch, listings)
     scenario = reference_scenario()
     path = examples_dir / "example_portfolio.csv"
-    declared = load_portfolio(path, AppConfig())
+    declared = load_portfolio(path)
     core = declared.get(CORE)
     assert core is not None
     with activate(scenario.yahoo, scenario.http):

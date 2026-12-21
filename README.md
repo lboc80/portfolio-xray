@@ -7,8 +7,8 @@
 [![Docker Hub](https://img.shields.io/docker/v/lboc80/portfolio-xray?sort=semver&label=docker)](https://hub.docker.com/r/lboc80/portfolio-xray)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/lboc80/portfolio-xray/blob/master/LICENSE)
 
-Broker-agnostic portfolio analysis. Give it the export of your broker account
-and it writes a PDF (and optionally a Markdown) report with:
+Broker-agnostic portfolio analysis. Give it your positions as a CSV, JSON or
+YAML file and it writes a PDF (and optionally a Markdown) report with:
 
 - **Allocation**: mean-variance and Black-Litterman optimal weights, blended
   with the fixed-income part (yield, duration), optionally net of capital-gains tax.
@@ -23,7 +23,7 @@ and it writes a PDF (and optionally a Markdown) report with:
 
 The report is available in English and Italian. Every ticker, ISIN, bound,
 proxy and scenario comes from your configuration or is inferred from the
-export; nothing about a specific portfolio is hard-coded.
+portfolio file; nothing about a specific portfolio is hard-coded.
 
 > Not financial advice, see [DISCLAIMER.md](https://github.com/lboc80/portfolio-xray/blob/master/DISCLAIMER.md). The numbers are
 > statistical estimates on historical data and on your own assumptions.
@@ -60,21 +60,66 @@ portfolio-xray analyze my_portfolio.csv --config my_config.yaml
 This prints a summary in the terminal and writes
 `portfolio-analysis_<date>.pdf` in the current folder.
 
-`my_portfolio.csv` is a broker export. Directa's `P_TOTALE` layout is
-supported out of the box; any other CSV can be read with a
-`portfolio.generic_csv` column mapping in the configuration.
+`my_portfolio.csv` holds your positions in the [input format](#input-format)
+below; a `.json` or `.yaml` file works the same way.
 
 The configuration is optional. Without it, the tool infers tickers (through
-OpenFIGI), bounds, cash-like funds and currency exposure from the export, and
+OpenFIGI), bounds, cash-like funds and currency exposure from the portfolio, and
 tells you what it inferred (`--check` shows that and stops). A YAML file
 overrides any of it; see [examples/config.example.yaml](https://github.com/lboc80/portfolio-xray/blob/master/examples/config.example.yaml)
-for a complete, commented reference and
-[examples/example_portfolio.csv](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.csv) for the
-export layout.
+for a complete, commented reference.
+
+### Input format
+
+One format, written as CSV, JSON or YAML (told apart by the file extension).
+The CSV is `;`-separated, with a dot as decimal mark and no thousands separator:
+
+```text
+portfolio nr 3
+2026-12-21T10:30:00Z
+instrument;ticker;isin;price;change_pct;quantity;load_value;market_value;unrealized_pl;unrealized_pl_pct;daily_pl;avg_cost;bid;ask;currency
+ISHARES CORE MSCI WORLD UCITS ETF USD ACC;EUNL;IE00B4L5Y983;98.42;0.35;520;43732;51178.4;7446.4;17.03;179.12;84.1;98.41;98.43;EUR
+BTP VALORE SC GIU27 EUR CUM;;IT0005547408;101.35;;8000;8000;8108;;;;100;;;EUR
+CASH;;;;;;;2603.1;;;;;;;EUR
+```
+
+- Line 1, optional: a label, shown under the title of the report.
+- Line 2: the extraction time, ISO 8601 in UTC.
+- Line 3: the header. Columns are matched by name, in any order.
+  `ticker`, `change_pct`, `unrealized_pl`, `unrealized_pl_pct`, `daily_pl`, `bid`
+  and `ask` may be left out; the others must be there.
+- One row per position. `isin`, `quantity` (above zero) and `avg_cost` must be
+  filled in. An empty `price` or `market_value` means "value it from market prices";
+  `instrument` defaults to the ISIN and `currency` to EUR. For a bond, the
+  quantity is the nominal and the prices are per 100.
+- The cash, if any: a row with `instrument` set to `CASH`, no ISIN and the amount
+  in `market_value`.
+
+JSON and YAML use the same names, with the label, the time and the cash at the top:
+
+```yaml
+label: portfolio nr 3            # optional
+extracted_at: '2026-12-21T10:30:00Z'
+cash: 2603.1                     # optional
+positions:
+  - instrument: ISHARES CORE MSCI WORLD UCITS ETF USD ACC
+    ticker: EUNL
+    isin: IE00B4L5Y983
+    price: 98.42
+    quantity: 520
+    load_value: 43732
+    market_value: 51178.4
+    avg_cost: 84.1
+    currency: EUR
+```
+
+The same synthetic portfolio is in [CSV](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.csv),
+[JSON](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.json) and
+[YAML](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.yaml).
 
 Bonds, government or corporate, need no configuration. Their coupon, maturity
 and coupon frequency come from Borsa Italiana when the bond trades on MOT or
-EuroTLX, else from OpenFIGI; the nominal held comes from the export. Rising
+EuroTLX, else from OpenFIGI; the nominal held comes from the portfolio file. Rising
 coupons, loyalty premiums, inflation indexation and currency risk are not
 modelled, and the report says so for each bond concerned. A floating-rate bond
 listed on Borsa Italiana is modelled at today's rate, with a duration of one
@@ -118,9 +163,9 @@ portfolio-xray analyze example_portfolio.csv --config config.example.yaml
 | `--out DIR` | Folder for the report files (default: the current folder). |
 | `--sections a,b,3` | Only these sections, by name or number. The conclusions are always included. |
 | `--language en\|it` | Report language (default: the configuration's `report.language`, else English). |
-| `--as-of YYYY-MM-DD` | Analysis date (default: the export's extraction date, else today). |
+| `--as-of YYYY-MM-DD` | Analysis date (default: the extraction date of the portfolio file). |
 | `--json FILE` | Also write the full results as JSON. |
-| `--check` | Show what is inferred from the export and stop. |
+| `--check` | Show what is inferred from the portfolio and stop. |
 | `--quiet` | Plain log lines instead of a progress bar. |
 
 Sections, in report order: `black-litterman`, `monte-carlo`, `stress`, `risk`,
@@ -170,7 +215,7 @@ of the repository.
 
 ### Web interface
 
-A small local page to upload the export, or to type the positions one row at a time
+A small local page to upload the portfolio file, or to type the positions one row at a time
 (ISIN, quantity and average cost; the name is optional, the value comes from market prices), and download the same PDF report:
 
 ```bash

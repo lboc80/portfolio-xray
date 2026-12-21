@@ -34,7 +34,7 @@ from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.fixed_income.duration import modified_duration
 from portfolio_xray.fixed_income.settlement import settlement_date
 from portfolio_xray.fixed_income.ytm import yield_to_maturity
-from portfolio_xray.importers.registry import load_portfolio
+from portfolio_xray.importers.standard import load_portfolio
 from portfolio_xray.instruments.borsa_italiana import BorsaItaliana
 from portfolio_xray.instruments.currency import quote_currency
 from portfolio_xray.instruments.resolver import IsinResolver, overrides_from_config
@@ -693,7 +693,7 @@ def infer_configuration(
     every fund ``config`` does not describe (see
     :func:`portfolio_xray.portfolio.infer.complete_config`).
     """
-    raw = load_portfolio(portfolio_path, config)
+    raw = load_portfolio(portfolio_path)
     raw = _value_from_market(raw, config, diagnostics)
     resolver = IsinResolver(
         config.sources.openfigi,
@@ -789,13 +789,11 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
             )
         valued[p.isin] = p.model_copy(update={"value": value, "price": price})
     positions = tuple(valued.get(p.isin, p) for p in raw.positions)
-    return Portfolio(
-        positions=positions,
-        total_value=sum(p.value for p in positions) + raw.cash,
-        cash=raw.cash,
-        extraction_date=raw.extraction_date,
-        currency=raw.currency,
-        source=raw.source,
+    return raw.model_copy(
+        update={
+            "positions": positions,
+            "total_value": sum(p.value for p in positions) + raw.cash,
+        }
     )
 
 

@@ -33,7 +33,6 @@ __all__ = [
     "FactorsConfig",
     "FrontierConfig",
     "FrontierScenario",
-    "GenericCsvMapping",
     "HighlightGroup",
     "HistoricalScenario",
     "HoldingsSource",
@@ -490,38 +489,10 @@ class SourcesConfig(_Model):
     price_cache_days: int = 1
 
 
-class GenericCsvMapping(_Model):
-    """Column mapping for ``importers.generic_csv``."""
-
-    separator: str = ","
-    decimal: str = "."
-    thousands: str | None = None
-    encoding: str = "utf-8-sig"
-    date_format: str | None = None
-    columns: dict[
-        Literal["isin", "name", "quantity", "value", "price", "average_cost", "currency", "symbol"],
-        str,
-    ]
-    """Canonical field → column header (``isin``, ``quantity`` and ``value``
-    are required)."""
-    total_value_field: str | None = None
-    """Header-line prefix declaring the portfolio total, if any."""
-    extraction_date_field: str | None = None
-
-    @model_validator(mode="after")
-    def _required_columns(self) -> GenericCsvMapping:
-        missing = {"isin", "quantity", "value"} - set(self.columns)
-        if missing:
-            raise ValueError(f"generic CSV mapping lacks columns: {sorted(missing)}")
-        return self
-
-
 class PortfolioConfig(_Model):
-    importer: Literal["auto", "directa", "generic_csv"] = "auto"
     unknown_isin: Literal["error", "warn"] = "error"
     """What to do with an export line whose ISIN has no configuration."""
     currency: str = "EUR"
-    generic_csv: GenericCsvMapping | None = None
 
 
 class ReportConfig(_Model):
