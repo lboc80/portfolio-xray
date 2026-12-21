@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
 import portfolio_xray.web
+from portfolio_xray.importers.directa import DirectaImporter
 from portfolio_xray.pipeline import STAGES
 from portfolio_xray.report.i18n import Translator
 from portfolio_xray.testing.fakes import activate
@@ -156,3 +157,116 @@ def test_an_inferred_bond_is_reported_with_its_approximation(
     assert "Obbligazioni calcolate in modo approssimato" in page.text, page.text
     assert "le cedole crescono nel tempo" in page.text
     assert "Escluse dall&#39;analisi" not in page.text
+
+
+def typed_rows(examples_dir: Path) -> dict[str, list[str]]:
+    """The positions of the bundled example, as the manual form posts them."""
+    positions = DirectaImporter().load(examples_dir / "example_portfolio.csv").positions
+    return {
+        "isin": [p.isin for p in positions],
+        "name": [p.name for p in positions],
+        "quantity": [str(p.quantity) for p in positions],
+        "cost": [str(p.average_cost) for p in positions],
+    }
+
+
+def test_the_form_offers_the_upload_and_the_manual_entry(client: TestClient) -> None:
+    italian = client.get("/?lang=it").text
+    assert "Carica un file" in italian
+    assert "Oppure inserisci le posizioni a mano" in italian
+    assert 'action="/analyze/manual"' in italian
+    english = client.get("/?lang=en").text
+    assert "Add a position" in english
+    assert english.count('name="isin"') == 2  # the row shown and the template for new ones
+
+
+def test_typed_positions_produce_the_report(client: TestClient, examples_dir: Path) -> None:
+    scenario = reference_scenario()
+    config = examples_dir / "config.example.yaml"
+    with activate(scenario.yahoo, scenario.http):
+        response = client.post(
+            "/analyze/manual",
+            data={**typed_rows(examples_dir), "language": "it"},
+            files={"config_file": (config.name, config.read_bytes())},
+            follow_redirects=False,
+        )
+    assert response.status_code == 303
+    job = response.headers["location"]
+    assert "Il report è pronto" in client.get(job).text
+    assert client.get(f"{job}/report.pdf").headers["content-type"] == "application/pdf"
+
+
+def test_typed_positions_ignore_the_importer_a_configuration_names(
+    client: TestClient, examples_dir: Path, tmp_path: Path
+) -> None:
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        (examples_dir / "config.example.yaml")
+        .read_text()
+        .replace("importer: auto", "importer: directa")
+    )
+    scenario = reference_scenario()
+    with activate(scenario.yahoo, scenario.http):
+        response = client.post(
+            "/analyze/manual",
+            data={**typed_rows(examples_dir), "language": "it"},
+            files={"config_file": (config.name, config.read_bytes())},
+            follow_redirects=False,
+        )
+    assert "Il report è pronto" in client.get(response.headers["location"]).text
+
+
+def test_a_wrong_row_shows_the_form_again_and_starts_nothing(
+    client: TestClient, web: ModuleType
+) -> None:
+    response = client.post(
+        "/analyze/manual",
+        data={
+            "isin": ["IE00B4L5Y983", "NOT-AN-ISIN"],
+            "name": ["", "My fund"],
+            "quantity": ["10", "abc"],
+            "cost": ["100", "0"],
+            "language": "it",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 422
+    assert "Riga 2: l&#39;ISIN è di 12 lettere e cifre" in response.text
+    assert "Riga 2: la quantità è un numero maggiore di zero" in response.text
+    assert "Riga 2: il PMC è un numero maggiore di zero" in response.text
+    assert "Riga 1" not in response.text
+    assert 'value="NOT-AN-ISIN"' in response.text  # what was typed is not lost
+    assert 'value="My fund"' in response.text
+    assert web._jobs == {}
+
+
+def test_a_form_with_no_position_asks_for_one(client: TestClient) -> None:
+    response = client.post(
+        "/analyze/manual",
+        data={"isin": [""], "name": [""], "quantity": [""], "cost": [""]},
+        follow_redirects=False,
+    )
+    assert response.status_code == 422
+    assert "Add at least one position." in response.text
+
+
+def test_the_same_isin_twice_is_refused(client: TestClient, web: ModuleType) -> None:
+    response = client.post(
+        "/analyze/manual",
+        data={
+            "isin": ["IE00B4L5Y983", "ie00b4l5y983"],
+            "name": ["", ""],
+            "quantity": ["10", "5"],
+            "cost": ["100", "90"],
+            "language": "en",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 422
+    assert "Row 2: this ISIN is already in the list." in response.text
+    assert web._jobs == {}
+
+
+def test_columns_of_different_lengths_are_refused(client: TestClient) -> None:
+    response = client.post("/analyze/manual", data={"isin": ["IE00B4L5Y983"], "name": []})
+    assert response.status_code == 422

@@ -1,5 +1,12 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/lboc80/portfolio-xray/master/logo/logo-dark.svg"><img src="https://raw.githubusercontent.com/lboc80/portfolio-xray/master/logo/logo-light.svg" alt="portfolio-xray" width="420"></picture>
 
+[![CI](https://github.com/lboc80/portfolio-xray/actions/workflows/ci.yml/badge.svg)](https://github.com/lboc80/portfolio-xray/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/lboc80/portfolio-xray/graph/badge.svg)](https://codecov.io/gh/lboc80/portfolio-xray)
+[![PyPI](https://img.shields.io/pypi/v/portfolio-xray)](https://pypi.org/project/portfolio-xray/)
+[![Python](https://img.shields.io/pypi/pyversions/portfolio-xray)](https://pypi.org/project/portfolio-xray/)
+[![Docker Hub](https://img.shields.io/docker/v/lboc80/portfolio-xray?sort=semver&label=docker)](https://hub.docker.com/r/lboc80/portfolio-xray)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/lboc80/portfolio-xray/blob/master/LICENSE)
+
 Broker-agnostic portfolio analysis. Give it the export of your broker account
 and it writes a PDF (and optionally a Markdown) report with:
 
@@ -163,7 +170,8 @@ of the repository.
 
 ### Web interface
 
-A small local page to upload the export and download the same PDF report:
+A small local page to upload the export, or to type the positions one row at a time
+(ISIN, quantity and average cost; the name is optional, the value comes from market prices), and download the same PDF report:
 
 ```bash
 pip install "portfolio-xray[web]"

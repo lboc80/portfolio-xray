@@ -241,3 +241,81 @@ def test_pipeline_without_views_uses_the_prior(
     bl = result.black_litterman
     assert bl.view_diagnostics == []
     assert list(bl.mu_bl) == pytest.approx(list(bl.pi))
+
+
+def unvalued(examples_dir: Path, **changes: Any) -> Any:
+    """The example portfolio as it comes from the manual form: no value, no price."""
+    from portfolio_xray.importers.directa import DirectaImporter
+    from portfolio_xray.portfolio.schema import Portfolio
+
+    positions = tuple(
+        p.model_copy(update={"value": 0.0, "price": None, **changes})
+        for p in DirectaImporter().load(examples_dir / "example_portfolio.csv").positions
+    )
+    return Portfolio(positions=positions, total_value=0.0, cash=0.0)
+
+
+def test_positions_without_a_value_are_valued_from_the_market(
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+) -> None:
+    from portfolio_xray.diagnostics import Diagnostics
+    from portfolio_xray.pipeline import _value_from_market
+
+    diagnostics = Diagnostics()
+    with activate(scenario.yahoo, scenario.http):
+        valued = _value_from_market(unvalued(examples_dir), example_config, diagnostics)
+    funds = [p for p in valued.positions if p.isin in example_config.instruments]
+    assert funds
+    for p in funds:
+        assert p.price is not None and p.price > 0
+        assert p.value == pytest.approx(p.quantity * p.price, abs=0.01)
+    # the market price is not the average cost
+    assert any(abs(p.price / (p.average_cost or 1) - 1) > 0.01 for p in funds if p.price)
+    assert valued.total_value == pytest.approx(sum(p.value for p in valued.positions))
+    assert "fund_valued_at_cost" not in diagnostics.codes()
+
+
+def test_a_bond_without_a_value_is_valued_at_cost(
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+) -> None:
+    from portfolio_xray.diagnostics import Diagnostics
+    from portfolio_xray.pipeline import _value_from_market
+
+    diagnostics = Diagnostics()
+    with activate(scenario.yahoo, scenario.http):
+        valued = _value_from_market(unvalued(examples_dir), example_config, diagnostics)
+    bond = valued.get("IT0005547408")
+    assert bond is not None and bond.average_cost is not None
+    assert bond.value == pytest.approx(bond.quantity * bond.average_cost / 100, abs=0.01)
+    assert diagnostics.has("bond_valued_at_cost")
+
+
+def test_a_fund_with_no_market_price_is_valued_at_cost(
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+) -> None:
+    from portfolio_xray.diagnostics import Diagnostics
+    from portfolio_xray.pipeline import _value_from_market
+
+    instruments = dict(example_config.instruments)
+    instruments["IE00B4L5Y983"] = instruments["IE00B4L5Y983"].model_copy(
+        update={"ticker": "NOPRICE.XX", "ticker_alternatives": []}
+    )
+    config = example_config.model_copy(update={"instruments": instruments})
+    diagnostics = Diagnostics()
+    with activate(scenario.yahoo, scenario.http):
+        valued = _value_from_market(unvalued(examples_dir), config, diagnostics)
+    fund = valued.get("IE00B4L5Y983")
+    assert fund is not None and fund.average_cost is not None
+    assert fund.value == pytest.approx(fund.quantity * fund.average_cost, abs=0.01)
+    assert diagnostics.has("fund_valued_at_cost")
+
+
+def test_positions_that_have_a_value_are_left_alone(
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+) -> None:
+    from portfolio_xray.diagnostics import Diagnostics
+    from portfolio_xray.importers.directa import DirectaImporter
+    from portfolio_xray.pipeline import _value_from_market
+
+    raw = DirectaImporter().load(examples_dir / "example_portfolio.csv")
+    assert _value_from_market(raw, example_config, Diagnostics()) is raw

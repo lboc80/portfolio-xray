@@ -36,3 +36,4 @@ holdings/
 
 # Front-end build tools (the built CSS is committed)
 node_modules/
+coverage.xml
