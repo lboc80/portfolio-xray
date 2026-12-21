@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
 import portfolio_xray.web
-from portfolio_xray.importers.directa import DirectaImporter
+from portfolio_xray.importers import load_portfolio
 from portfolio_xray.pipeline import STAGES
 from portfolio_xray.report.i18n import Translator
 from portfolio_xray.testing.fakes import activate
@@ -86,15 +86,16 @@ def test_every_analysis_stage_has_a_label(web: ModuleType) -> None:
             assert t(job.stage_key)
 
 
+@pytest.mark.parametrize("suffix", ["csv", "json", "yaml"])
 def test_an_upload_with_a_configuration_produces_the_report(
-    client: TestClient, examples_dir: Path
+    client: TestClient, examples_dir: Path, suffix: str
 ) -> None:
     scenario = reference_scenario()
     with activate(scenario.yahoo, scenario.http):
         job = upload(
             client,
             {
-                "csv_file": examples_dir / "example_portfolio.csv",
+                "portfolio_file": examples_dir / f"example_portfolio.{suffix}",
                 "config_file": examples_dir / "config.example.yaml",
             },
             "it",
@@ -120,7 +121,7 @@ def test_an_upload_without_configuration_lists_what_was_left_out(
     scenario = reference_scenario()
     scenario.http.add("https://etfcompare.eu/api/fund?q=IE00B4L5Y983", world_answer)
     with activate(scenario.yahoo, scenario.http):
-        job = upload(client, {"csv_file": examples_dir / "example_portfolio.csv"}, "it")
+        job = upload(client, {"portfolio_file": examples_dir / "example_portfolio.csv"}, "it")
     page = client.get(job)
     assert "Escluse dall&#39;analisi" in page.text, page.text
     assert "sembra un&#39;obbligazione" in page.text
@@ -129,7 +130,7 @@ def test_an_upload_without_configuration_lists_what_was_left_out(
 def test_a_file_that_is_not_an_export_shows_the_error(client: TestClient, tmp_path: Path) -> None:
     bad = tmp_path / "bad.csv"
     bad.write_text("not;a;portfolio\n")
-    job = upload(client, {"csv_file": bad}, "it")
+    job = upload(client, {"portfolio_file": bad}, "it")
     page = client.get(job)
     assert "L&#39;analisi si è fermata con un errore" in page.text
     assert "http-equiv" not in page.text  # the page stops reloading
@@ -152,7 +153,7 @@ def test_an_inferred_bond_is_reported_with_its_approximation(
     scenario = reference_scenario()
     scenario.http.add("https://etfcompare.eu/api/fund?q=IE00B4L5Y983", world_answer)
     with activate(scenario.yahoo, scenario.http):
-        job = upload(client, {"csv_file": examples_dir / "example_portfolio.csv"}, "it")
+        job = upload(client, {"portfolio_file": examples_dir / "example_portfolio.csv"}, "it")
     page = client.get(job)
     assert "Obbligazioni calcolate in modo approssimato" in page.text, page.text
     assert "le cedole crescono nel tempo" in page.text
@@ -161,7 +162,7 @@ def test_an_inferred_bond_is_reported_with_its_approximation(
 
 def typed_rows(examples_dir: Path) -> dict[str, list[str]]:
     """The positions of the bundled example, as the manual form posts them."""
-    positions = DirectaImporter().load(examples_dir / "example_portfolio.csv").positions
+    positions = load_portfolio(examples_dir / "example_portfolio.csv").positions
     return {
         "isin": [p.isin for p in positions],
         "name": [p.name for p in positions],
@@ -194,26 +195,6 @@ def test_typed_positions_produce_the_report(client: TestClient, examples_dir: Pa
     job = response.headers["location"]
     assert "Il report è pronto" in client.get(job).text
     assert client.get(f"{job}/report.pdf").headers["content-type"] == "application/pdf"
-
-
-def test_typed_positions_ignore_the_importer_a_configuration_names(
-    client: TestClient, examples_dir: Path, tmp_path: Path
-) -> None:
-    config = tmp_path / "config.yaml"
-    config.write_text(
-        (examples_dir / "config.example.yaml")
-        .read_text()
-        .replace("importer: auto", "importer: directa")
-    )
-    scenario = reference_scenario()
-    with activate(scenario.yahoo, scenario.http):
-        response = client.post(
-            "/analyze/manual",
-            data={**typed_rows(examples_dir), "language": "it"},
-            files={"config_file": (config.name, config.read_bytes())},
-            follow_redirects=False,
-        )
-    assert "Il report è pronto" in client.get(response.headers["location"]).text
 
 
 def test_a_wrong_row_shows_the_form_again_and_starts_nothing(

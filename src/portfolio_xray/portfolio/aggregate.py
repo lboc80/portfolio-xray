@@ -37,7 +37,7 @@ class UnknownInstrumentError(ValueError):
         self.positions = positions
         lines = "\n".join(f"      {p.isin}  {p.name}  (EUR {p.value:,.2f})" for p in positions)
         super().__init__(
-            "ISINs in the export without a configuration entry (instruments or bonds):\n"
+            "ISINs in the portfolio without a configuration entry (instruments or bonds):\n"
             + lines
             + "\n  Add them to the configuration (ticker, bounds, proxy, currencies)."
         )

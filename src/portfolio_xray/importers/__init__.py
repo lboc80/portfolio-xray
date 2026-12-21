@@ -1,15 +1,17 @@
-"""Broker export importers."""
+"""Reading the portfolio file (the portfolio-xray input format: CSV, JSON or YAML)."""
 
-from portfolio_xray.importers.base import ExportParseError, Importer
-from portfolio_xray.importers.directa import DirectaImporter
-from portfolio_xray.importers.generic_csv import GenericCsvImporter
-from portfolio_xray.importers.registry import load_portfolio, select_importer
+from portfolio_xray.importers.base import ExportParseError
+from portfolio_xray.importers.standard import (
+    InputDocument,
+    InputPosition,
+    StandardImporter,
+    load_portfolio,
+)
 
 __all__ = [
-    "DirectaImporter",
     "ExportParseError",
-    "GenericCsvImporter",
-    "Importer",
+    "InputDocument",
+    "InputPosition",
+    "StandardImporter",
     "load_portfolio",
-    "select_importer",
 ]

@@ -1,4 +1,4 @@
-"""Web front end: upload a broker export or type the positions, wait, download the PDF report.
+"""Web front end: upload a portfolio file or type the positions, wait, download the PDF report.
 
 It runs the same pipeline and builds the same report as ``portfolio-xray
 analyze``. Uploads and reports are kept in ``PA_JOBS_DIR``; when it is not set
@@ -29,6 +29,7 @@ from fastapi.templating import Jinja2Templates
 from portfolio_xray.config import AppConfig
 from portfolio_xray.config.draft import left_out
 from portfolio_xray.config.loader import load_config
+from portfolio_xray.importers.standard import SUFFIXES
 from portfolio_xray.pipeline import STAGES, run_analysis
 from portfolio_xray.portfolio.infer import BOND_NOTES
 from portfolio_xray.report.build import build_document
@@ -74,12 +75,8 @@ class Job:
 _jobs: dict[str, Job] = {}
 
 
-def _run_job(job: Job, csv_path: Path, config_path: Path | None, typed: bool = False) -> None:
-    """Analyse the upload and write the PDF; the outcome is recorded on ``job``.
-
-    ``typed`` marks a portfolio written by :func:`manual.to_csv`: it is read with
-    ``manual.MAPPING`` whatever a configuration file says about the importer.
-    """
+def _run_job(job: Job, portfolio_path: Path, config_path: Path | None) -> None:
+    """Analyse the portfolio and write the PDF; the outcome is recorded on ``job``."""
 
     def progress(label: str) -> None:
         job.stage = label
@@ -89,16 +86,11 @@ def _run_job(job: Job, csv_path: Path, config_path: Path | None, typed: bool = F
         job.status = "running"
         try:
             config = AppConfig() if config_path is None else load_config(config_path).config
-            if typed:
-                portfolio = config.portfolio.model_copy(
-                    update={"importer": "generic_csv", "generic_csv": manual.MAPPING}
-                )
-                config = config.model_copy(update={"portfolio": portfolio})
             report = config.report.model_copy(update={"language": job.language})
             config = config.model_copy(update={"report": report})
-            analysis = run_analysis(config, csv_path, progress=progress)
+            analysis = run_analysis(config, portfolio_path, progress=progress)
             translator = Translator(job.language)
-            pdf_path = csv_path.with_name("report.pdf")
+            pdf_path = portfolio_path.with_name("report.pdf")
             PdfRenderer(pdf_path, translator).render(build_document(analysis, config, translator))
             job.left_out = [translator.diagnostic(d) for d in left_out(analysis.diagnostics)]
             job.bond_notes = [
@@ -163,7 +155,7 @@ def _form(
 @app.post("/analyze")
 async def analyze(
     background: BackgroundTasks,
-    csv_file: UploadFile = File(...),
+    portfolio_file: UploadFile = File(...),
     config_file: UploadFile | None = File(None),
     language: str = Form("en"),
 ) -> Response:
@@ -171,15 +163,17 @@ async def analyze(
     job_dir = JOBS_DIR / job.id
     job_dir.mkdir(parents=True)
 
-    csv_path = job_dir / "portfolio.csv"
-    csv_path.write_bytes(await csv_file.read())
+    # The extension tells CSV, JSON and YAML apart; without a known one the content does.
+    suffix = Path(portfolio_file.filename or "").suffix.lower()
+    portfolio_path = job_dir / ("portfolio" + (suffix if suffix in SUFFIXES else ""))
+    portfolio_path.write_bytes(await portfolio_file.read())
     config_path = None
     if config_file is not None and config_file.filename:
         config_path = job_dir / "config.yaml"
         config_path.write_bytes(await config_file.read())
 
     _jobs[job.id] = job
-    background.add_task(_run_job, job, csv_path, config_path)
+    background.add_task(_run_job, job, portfolio_path, config_path)
     return RedirectResponse(f"/jobs/{job.id}", status_code=303)
 
 
@@ -208,15 +202,15 @@ async def analyze_manual(
     job = Job(id=str(uuid.uuid4()), language=language)
     job_dir = JOBS_DIR / job.id
     job_dir.mkdir(parents=True)
-    csv_path = job_dir / "portfolio.csv"
-    csv_path.write_text(manual.to_csv(rows), encoding="utf-8")
+    portfolio_path = job_dir / "portfolio.csv"
+    portfolio_path.write_text(manual.to_csv(rows), encoding="utf-8")
     config_path = None
     if config_file is not None and config_file.filename:
         config_path = job_dir / "config.yaml"
         config_path.write_bytes(await config_file.read())
 
     _jobs[job.id] = job
-    background.add_task(_run_job, job, csv_path, config_path, True)
+    background.add_task(_run_job, job, portfolio_path, config_path)
     return RedirectResponse(f"/jobs/{job.id}", status_code=303)
 
 

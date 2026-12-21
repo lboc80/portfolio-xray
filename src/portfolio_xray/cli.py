@@ -1,6 +1,6 @@
 """Command-line interface (legacy ``main()``/Colab cell → a terminal command).
 
-``portfolio-xray analyze PORTFOLIO.csv --config CONFIG.yaml`` runs every
+``portfolio-xray analyze PORTFOLIO.csv --config CONFIG.yaml`` (CSV, JSON or YAML) runs every
 analysis (see ``pipeline.run_analysis``), prints a rich terminal summary and
 writes the report (``--format pdf|md|both|none``); ``--json`` dumps the same
 numbers as JSON for scripting. ``portfolio-xray holdings`` writes the
@@ -47,7 +47,7 @@ def main() -> None:
 
 
 @main.command()
-@click.argument("portfolio_csv", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("portfolio_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option(
     "--config",
     "config_path",
@@ -108,7 +108,7 @@ def main() -> None:
     help="Only show what is inferred from the portfolio file (and what is left out), then stop.",
 )
 def analyze(
-    portfolio_csv: Path,
+    portfolio_file: Path,
     config_path: Path | None,
     as_of_str: str | None,
     json_path: Path | None,
@@ -119,18 +119,18 @@ def analyze(
     language: str | None,
     check: bool,
 ) -> None:
-    """Run every analysis on PORTFOLIO_CSV, print a summary and write the report."""
+    """Run every analysis on PORTFOLIO_FILE, print a summary and write the report."""
     console = Console()
     config = _load(console, config_path)
     config = _report_overrides(console, config, sections, language)
     as_of = date.fromisoformat(as_of_str) if as_of_str else None
 
     if check:
-        _check(console, config, portfolio_csv)
+        _check(console, config, portfolio_file)
         return
 
     try:
-        analysis = _run_with_progress(console, config, portfolio_csv, as_of, quiet)
+        analysis = _run_with_progress(console, config, portfolio_file, as_of, quiet)
     except (UnknownInstrumentError, ExportParseError, ValueError) as exc:
         console.print(f"[bold red]Error:[/] {exc}")
         raise SystemExit(1) from exc
@@ -150,7 +150,7 @@ def analyze(
 
 
 @main.command()
-@click.argument("portfolio_csv", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.argument("portfolio_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option(
     "--config",
     "config_path",
@@ -169,14 +169,18 @@ def analyze(
 )
 @click.option("--quiet", is_flag=True, help="No progress bar (plain log lines instead).")
 def holdings(
-    portfolio_csv: Path, config_path: Path | None, as_of_str: str | None, out_dir: Path, quiet: bool
+    portfolio_file: Path,
+    config_path: Path | None,
+    as_of_str: str | None,
+    out_dir: Path,
+    quiet: bool,
 ) -> None:
-    """Write what the funds of PORTFOLIO_CSV hold, company by company, as a CSV."""
+    """Write what the funds of PORTFOLIO_FILE hold, company by company, as a CSV."""
     console = Console()
     config = _load(console, config_path)
     as_of = date.fromisoformat(as_of_str) if as_of_str else None
     try:
-        analysis = _run_with_progress(console, config, portfolio_csv, as_of, quiet)
+        analysis = _run_with_progress(console, config, portfolio_file, as_of, quiet)
     except (UnknownInstrumentError, ExportParseError, ValueError) as exc:
         console.print(f"[bold red]Error:[/] {exc}")
         raise SystemExit(1) from exc
@@ -192,7 +196,7 @@ def holdings(
 @click.option("--host", default="127.0.0.1", show_default=True, help="Address to listen on.")
 @click.option("--port", default=8080, show_default=True, help="Port to listen on.")
 def web(host: str, port: int) -> None:
-    """Start the web page: upload an export, download the PDF report.
+    """Start the web page: upload a portfolio file, download the PDF report.
 
     It has no login, so keep it on your computer (the default address).
     """
@@ -270,11 +274,11 @@ def _write_holdings(console: Console, analysis: PortfolioAnalysis, out_dir: Path
     console.print(f"\n[green]Look-through:[/] {path}")
 
 
-def _check(console: Console, config: AppConfig, portfolio_csv: Path) -> None:
+def _check(console: Console, config: AppConfig, portfolio_file: Path) -> None:
     """Show the configuration inferred for the portfolio file, without analysing it."""
     diagnostics = Diagnostics()
     try:
-        raw, completed = infer_configuration(config, portfolio_csv, diagnostics)
+        raw, completed = infer_configuration(config, portfolio_file, diagnostics)
     except (ExportParseError, ValueError) as exc:
         console.print(f"[bold red]Error:[/] {exc}")
         raise SystemExit(1) from exc
@@ -301,14 +305,14 @@ def _check(console: Console, config: AppConfig, portfolio_csv: Path) -> None:
 
 
 def _run_with_progress(
-    console: Console, config: AppConfig, portfolio_csv: Path, as_of: date | None, quiet: bool
+    console: Console, config: AppConfig, portfolio_file: Path, as_of: date | None, quiet: bool
 ) -> PortfolioAnalysis:
     if quiet:
 
         def log(stage: str) -> None:
             console.print(f"[dim]-[/] {stage}")
 
-        return run_analysis(config, portfolio_csv, as_of, progress=log)
+        return run_analysis(config, portfolio_file, as_of, progress=log)
 
     with Progress(
         SpinnerColumn(),
@@ -323,7 +327,7 @@ def _run_with_progress(
         def report(stage: str) -> None:
             bar.update(task, description=stage, advance=1)
 
-        return run_analysis(config, portfolio_csv, as_of, progress=report)
+        return run_analysis(config, portfolio_file, as_of, progress=report)
 
 
 # ------------------------------------------------------------------ rendering

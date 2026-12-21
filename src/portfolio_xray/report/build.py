@@ -86,6 +86,7 @@ def build_document(
         built = (replace(built[0], blocks=callouts + built[0].blocks), *built[1:])
     return Document(
         title=config.report.title,
+        subtitle=analysis.portfolio.label,
         as_of=analysis.as_of,
         language=t.language,
         disclaimer=t("disclaimer"),

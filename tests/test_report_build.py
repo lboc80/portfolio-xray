@@ -89,6 +89,7 @@ def test_the_document_renders_to_pdf_and_markdown(
     assert [s.key for s in document.sections] == list(SECTIONS)
     assert document.title == "Analisi di prova" and document.language == "it"
     assert any("EUR" in f for f in document.facts)
+    assert document.subtitle == "Example portfolio"  # the label of the portfolio file
 
     pdf = tmp_path / "report.pdf"
     PdfRenderer(pdf, Translator("it")).render(document)

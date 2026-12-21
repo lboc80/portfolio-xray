@@ -1,27 +1,24 @@
-"""Positions typed into the web page, turned into the CSV the pipeline reads.
+"""Positions typed into the web page, turned into a portfolio file.
 
 The page posts one ISIN, name, quantity and average cost (PMC) per row. The
 value of a position is not asked: the analysis takes it from the market prices
 (see ``_value_from_market`` in the pipeline). ``check`` validates the rows and
-``to_csv`` writes them with the headers of ``MAPPING``, so that the generic CSV
-importer reads them exactly as it reads an uploaded file.
+``to_csv`` writes them in the portfolio-xray format, so that they are read
+exactly as an uploaded file.
 """
 
 from __future__ import annotations
 
-import csv
-import io
 import math
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
-from portfolio_xray.config.models import GenericCsvMapping
+from portfolio_xray.importers.standard import InputDocument, InputPosition
 
-__all__ = ["MAPPING", "MAX_ROWS", "Row", "RowError", "check", "to_csv"]
+__all__ = ["MAX_ROWS", "Row", "RowError", "check", "to_csv"]
 
 MAX_ROWS = 200
-HEADERS = ("isin", "name", "quantity", "value", "average_cost")
-MAPPING = GenericCsvMapping(columns={name: name for name in HEADERS})
 
 _ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 
@@ -89,18 +86,19 @@ def check(rows: list[Row]) -> tuple[list[Row], list[RowError]]:
     return kept, errors
 
 
-def to_csv(rows: list[Row]) -> str:
-    """The checked ``rows`` as a comma-separated file with dots as decimal marks.
+def to_csv(rows: list[Row], now: datetime | None = None) -> str:
+    """The checked ``rows`` as a portfolio file, extracted ``now`` (UTC).
 
-    The ``value`` column is left empty: the importer reads it as zero, which the
-    pipeline takes as "to be valued from the market".
+    ``price`` and ``market_value`` are left empty: the pipeline values those
+    positions from the market.
     """
-    out = io.StringIO()
-    writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(HEADERS)
+    positions = []
     for row in rows:
         quantity = _positive(row.quantity)
         cost = _positive(row.cost)
         assert quantity is not None and cost is not None, "to_csv takes rows that passed check"
-        writer.writerow([row.isin, row.name, repr(quantity), "", repr(cost)])
-    return out.getvalue()
+        positions.append(
+            InputPosition(instrument=row.name, isin=row.isin, quantity=quantity, avg_cost=cost)
+        )
+    moment = now or datetime.now(UTC).replace(tzinfo=None)
+    return InputDocument(extracted_at=moment, positions=positions).to_csv()
