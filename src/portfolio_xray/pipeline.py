@@ -81,8 +81,8 @@ from portfolio_xray.portfolio.aggregate import (
     fund_values,
     mark_to_market,
 )
-from portfolio_xray.portfolio.infer import complete_config, position_size
-from portfolio_xray.portfolio.schema import Portfolio
+from portfolio_xray.portfolio.infer import complete_config, is_bond_like, position_size
+from portfolio_xray.portfolio.schema import Portfolio, Position
 from portfolio_xray.portfolio.tax import position_gains, sale_tax, tax_rates
 from portfolio_xray.prices.base import Interval, Period
 from portfolio_xray.prices.ecb import EcbFxProvider
@@ -694,6 +694,7 @@ def infer_configuration(
     :func:`portfolio_xray.portfolio.infer.complete_config`).
     """
     raw = load_portfolio(portfolio_path, config)
+    raw = _value_from_market(raw, config, diagnostics)
     resolver = IsinResolver(
         config.sources.openfigi,
         overrides_from_config(config),
@@ -710,6 +711,92 @@ def infer_configuration(
             Path(lookthrough.holdings_dir) / "bonds.json", config.sources.borsa_italiana.cache_days
         )
     return raw, complete_config(config, raw, resolver, diagnostics, facts=facts, listed=listed)
+
+
+def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnostics) -> Portfolio:
+    """Give a value to the positions that come without one.
+
+    A portfolio typed into the web page has a quantity and an average cost but
+    no value. A fund is worth its quantity at the last market price (in euro);
+    a bond, which has no such price here, is worth its nominal at its average
+    cost (a price per 100). Whatever cannot be priced is valued at cost, with
+    a warning. Positions that already have a value, or no average cost, are
+    left as they are.
+    """
+    unvalued = [p for p in raw.positions if p.value <= 0 and p.quantity > 0 and p.average_cost]
+    if not unvalued:
+        return raw
+
+    # Its own resolver and diagnostics: the analysis proper resolves the same
+    # ISINs again (from the cache this fills) and reports what it finds.
+    resolver = IsinResolver(
+        config.sources.openfigi,
+        overrides_from_config(config),
+        cache_file=_ticker_cache(config),
+        diagnostics=Diagnostics(),
+    )
+    tickers: dict[str, str] = {}
+    to_resolve: list[str] = []
+    for p in unvalued:
+        configured = config.instruments.get(p.isin)
+        if p.isin in config.bond_isins or is_bond_like(p.name):
+            continue
+        if configured is not None and configured.ticker is not None:
+            tickers[p.isin] = configured.ticker
+        else:
+            to_resolve.append(p.isin)
+    tickers.update({i: t for i, t in resolver.resolve_many(to_resolve).items() if t})
+
+    as_of = raw.extraction_date.date() if raw.extraction_date else date.today()
+    last: dict[str, float | None] = {}
+    if tickers:
+        isin_by_ticker = {t: i for i, t in tickers.items()}
+        instruments = {i: InstrumentConfig(ticker=t) for i, t in tickers.items()}
+        known = config.model_copy(update={"instruments": {**instruments, **config.instruments}})
+        fetcher, to_eur = _build_sources(
+            known, list(isin_by_ticker), isin_by_ticker, as_of, Diagnostics()
+        )
+        last = {i: _last_close(fetcher, t, to_eur) for i, t in tickers.items()}
+
+    valued: dict[str, Position] = {}
+    for p in unvalued:
+        cost = float(p.average_cost or 0.0)
+        is_bond = p.isin not in tickers and (
+            p.isin in config.bond_isins or is_bond_like(p.name) or p.isin in resolver.bonds
+        )
+        market = last.get(p.isin)
+        if is_bond:
+            value, price = round(p.quantity * cost / 100.0, 2), cost
+            diagnostics.info(
+                "bond_valued_at_cost",
+                f"{p.name} ({p.isin}): valued at its average cost, EUR {value:,.2f}; "
+                "a bond has no market price here, so its real value may differ.",
+                isin=p.isin,
+                name=p.name,
+                value=f"{value:,.2f}",
+            )
+        elif market is not None and market > 0:
+            value, price = round(p.quantity * market, 2), market
+        else:
+            value, price = round(p.quantity * cost, 2), cost
+            diagnostics.warn(
+                "fund_valued_at_cost",
+                f"{p.name} ({p.isin}): no market price found, so it is valued at its "
+                f"average cost, EUR {value:,.2f}.",
+                isin=p.isin,
+                name=p.name,
+                value=f"{value:,.2f}",
+            )
+        valued[p.isin] = p.model_copy(update={"value": value, "price": price})
+    positions = tuple(valued.get(p.isin, p) for p in raw.positions)
+    return Portfolio(
+        positions=positions,
+        total_value=sum(p.value for p in positions) + raw.cash,
+        cash=raw.cash,
+        extraction_date=raw.extraction_date,
+        currency=raw.currency,
+        source=raw.source,
+    )
 
 
 def _has_prices(
@@ -950,7 +1037,12 @@ def _money_market_yields(
     return out
 
 
-def _last_close(fetcher: SeriesFetcher, ticker: str) -> float | None:
+def _last_close(
+    fetcher: SeriesFetcher,
+    ticker: str,
+    to_eur: Callable[[pd.Series, str, Interval], pd.Series] | None = None,
+) -> float | None:
+    """The last close of ``ticker``, converted to euro when ``to_eur`` is given."""
     if not ticker:
         return None
     series = fetcher.get(ticker, period="max", interval="1d")
@@ -958,6 +1050,8 @@ def _last_close(fetcher: SeriesFetcher, ticker: str) -> float | None:
         series = fetcher.get(ticker, period="5d", interval="1d")
     if series is None or len(series) == 0:
         return None
+    if to_eur is not None:
+        series = to_eur(series, ticker, "1d")
     return float(series.iloc[-1])
 
 

@@ -56,6 +56,7 @@ BOND_NOTES = (
     "bond_inflation_approximate",
     "bond_variable_approximate",
     "bond_foreign_currency",
+    "bond_valued_at_cost",
 )
 
 _BOND_NAME = re.compile(

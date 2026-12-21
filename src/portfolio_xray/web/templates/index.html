@@ -1,10 +1,38 @@
 {% extends "base.html" %}
 
+{% macro position_row(row) %}
+<li class="list-row items-center">
+  <div class="list-col-grow grid grid-cols-2 sm:grid-cols-[1.5fr_1.6fr_1fr_1.1fr] gap-2">
+    <label class="floating-label">
+      <span>{{ t("web.isin") }}</span>
+      <input class="input w-full font-mono uppercase" type="text" name="isin" value="{{ row.isin }}" placeholder="{{ t('web.isin') }}" maxlength="12" autocomplete="off" spellcheck="false" />
+    </label>
+    <label class="floating-label">
+      <span>{{ t("web.name") }}</span>
+      <input class="input w-full" type="text" name="name" value="{{ row.name }}" placeholder="{{ t('web.name') }}" autocomplete="off" />
+    </label>
+    <label class="floating-label">
+      <span>{{ t("web.quantity") }}</span>
+      <input class="input w-full" type="text" inputmode="decimal" name="quantity" value="{{ row.quantity }}" placeholder="{{ t('web.quantity') }}" autocomplete="off" />
+    </label>
+    <label class="floating-label">
+      <span>{{ t("web.cost") }}</span>
+      <input class="input w-full" type="text" inputmode="decimal" name="cost" value="{{ row.cost }}" placeholder="{{ t('web.cost') }}" autocomplete="off" />
+    </label>
+  </div>
+  <button type="button" class="btn btn-ghost btn-square" data-remove aria-label="{{ t('web.remove_row') }}" title="{{ t('web.remove_row') }}">
+    <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+  </button>
+</li>
+{% endmacro %}
+
 {% block nav %}
 <div class="join">
   {% for code in languages %}<a class="join-item btn btn-sm {% if code == language %}btn-active{% endif %}" href="/?lang={{ code }}">{{ code | upper }}</a>{% endfor %}
 </div>
 {% endblock %}
+
+{% block width %}max-w-3xl{% endblock %}
 
 {% block content %}
 <div class="text-center py-6">
@@ -12,29 +40,107 @@
   <p class="mt-2 text-base-content/70">{{ t("web.intro") }}</p>
 </div>
 
-<div class="card bg-base-100 shadow-md">
-  <form class="card-body" method="POST" action="/analyze" enctype="multipart/form-data">
-    <fieldset class="fieldset">
-      <legend class="fieldset-legend">{{ t("web.portfolio") }} <span class="text-error">*</span></legend>
-      <input class="file-input file-input-primary w-full" type="file" name="csv_file" accept=".csv,.txt" aria-label="{{ t('web.portfolio') }}" required />
-    </fieldset>
+<div class="flex flex-col gap-4">
+  <div class="collapse collapse-arrow bg-base-100 shadow-md">
+    <input type="radio" name="mode" aria-label="{{ t('web.upload_title') }}" {% if not manual_open %}checked{% endif %} />
+    <div class="collapse-title text-lg font-semibold">{{ t("web.upload_title") }}</div>
+    <div class="collapse-content">
+      <form class="flex flex-col gap-2" method="POST" action="/analyze" enctype="multipart/form-data">
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">{{ t("web.portfolio") }} <span class="text-error">*</span></legend>
+          <input class="file-input file-input-primary w-full" type="file" name="csv_file" accept=".csv,.txt" aria-label="{{ t('web.portfolio') }}" required />
+        </fieldset>
 
-    <fieldset class="fieldset">
-      <legend class="fieldset-legend">{{ t("web.config") }}</legend>
-      <input class="file-input w-full" type="file" name="config_file" accept=".yaml,.yml" aria-label="{{ t('web.config') }}" />
-      <p class="label whitespace-normal">{{ t("web.config_hint") }}</p>
-    </fieldset>
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">{{ t("web.config") }}</legend>
+          <input class="file-input w-full" type="file" name="config_file" accept=".yaml,.yml" aria-label="{{ t('web.config') }}" />
+          <p class="label whitespace-normal">{{ t("web.config_hint") }}</p>
+        </fieldset>
 
-    <fieldset class="fieldset">
-      <legend class="fieldset-legend">{{ t("web.language") }}</legend>
-      <select class="select w-full" name="language" aria-label="{{ t('web.language') }}">
-        {% for code in languages %}<option value="{{ code }}" {% if code == language %}selected{% endif %}>{{ code | upper }}</option>{% endfor %}
-      </select>
-    </fieldset>
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">{{ t("web.language") }}</legend>
+          <select class="select w-full" name="language" aria-label="{{ t('web.language') }}">
+            {% for code in languages %}<option value="{{ code }}" {% if code == language %}selected{% endif %}>{{ code | upper }}</option>{% endfor %}
+          </select>
+        </fieldset>
 
-    <div class="card-actions mt-4">
-      <button type="submit" class="btn btn-primary btn-block">{{ t("web.start") }}</button>
+        <button type="submit" class="btn btn-primary btn-block mt-4">{{ t("web.start") }}</button>
+      </form>
     </div>
-  </form>
+  </div>
+
+  <div class="collapse collapse-arrow bg-base-100 shadow-md">
+    <input type="radio" name="mode" aria-label="{{ t('web.manual_title') }}" {% if manual_open %}checked{% endif %} />
+    <div class="collapse-title text-lg font-semibold">{{ t("web.manual_title") }}</div>
+    <div class="collapse-content">
+      <form class="flex flex-col gap-2" method="POST" action="/analyze/manual" enctype="multipart/form-data">
+        <p class="text-base-content/70">{{ t("web.manual_intro") }}</p>
+
+        {% if errors %}
+        <div role="alert" class="alert alert-error alert-soft">
+          <div>
+            <h2 class="font-bold">{{ t("web.errors_title") }}</h2>
+            <ul class="list-disc ml-5">
+              {% for error in errors %}<li>{{ t("web.error_" ~ error.code, row=error.row, max=max_rows) }}</li>{% endfor %}
+            </ul>
+          </div>
+        </div>
+        {% endif %}
+
+        <ul class="list" id="positions">
+          {% for row in rows %}{{ position_row(row) }}{% endfor %}
+        </ul>
+
+        <div>
+          <button type="button" class="btn btn-outline btn-sm" id="add-position">
+            <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            {{ t("web.add_row") }}
+          </button>
+        </div>
+
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">{{ t("web.config") }}</legend>
+          <input class="file-input w-full" type="file" name="config_file" accept=".yaml,.yml" aria-label="{{ t('web.config') }}" />
+          <p class="label whitespace-normal">{{ t("web.config_hint") }}</p>
+        </fieldset>
+
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">{{ t("web.language") }}</legend>
+          <select class="select w-full" name="language" aria-label="{{ t('web.language') }}">
+            {% for code in languages %}<option value="{{ code }}" {% if code == language %}selected{% endif %}>{{ code | upper }}</option>{% endfor %}
+          </select>
+        </fieldset>
+
+        <button type="submit" class="btn btn-primary btn-block mt-4">{{ t("web.start") }}</button>
+      </form>
+    </div>
+  </div>
 </div>
+
+<template id="position-template">{{ position_row(blank) }}</template>
+
+<script>
+  // Rows are plain form fields (several `isin`, `name`, ... in one POST), so the form
+  // also works without this script, apart from adding rows.
+  const positions = document.getElementById("positions");
+  const template = document.getElementById("position-template");
+  const maxRows = {{ max_rows }};
+
+  document.getElementById("add-position").addEventListener("click", () => {
+    if (positions.children.length >= maxRows) return;
+    positions.append(template.content.cloneNode(true));
+    positions.lastElementChild.querySelector("input").focus();
+  });
+
+  positions.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-remove]");
+    if (!button) return;
+    const row = button.closest("li");
+    if (positions.children.length > 1) {
+      row.remove();
+    } else {
+      row.querySelectorAll("input").forEach((input) => { input.value = ""; });
+    }
+  });
+</script>
 {% endblock %}

@@ -1,4 +1,4 @@
-"""Web front end: upload a broker export, wait, download the PDF report.
+"""Web front end: upload a broker export or type the positions, wait, download the PDF report.
 
 It runs the same pipeline and builds the same report as ``portfolio-xray
 analyze``. Uploads and reports are kept in ``PA_JOBS_DIR``; when it is not set
@@ -34,6 +34,7 @@ from portfolio_xray.portfolio.infer import BOND_NOTES
 from portfolio_xray.report.build import build_document
 from portfolio_xray.report.i18n import Translator
 from portfolio_xray.report.renderers.pdf import PdfRenderer
+from portfolio_xray.web import manual
 
 logger = logging.getLogger("pa_web")
 
@@ -73,8 +74,12 @@ class Job:
 _jobs: dict[str, Job] = {}
 
 
-def _run_job(job: Job, csv_path: Path, config_path: Path | None) -> None:
-    """Analyse the upload and write the PDF; the outcome is recorded on ``job``."""
+def _run_job(job: Job, csv_path: Path, config_path: Path | None, typed: bool = False) -> None:
+    """Analyse the upload and write the PDF; the outcome is recorded on ``job``.
+
+    ``typed`` marks a portfolio written by :func:`manual.to_csv`: it is read with
+    ``manual.MAPPING`` whatever a configuration file says about the importer.
+    """
 
     def progress(label: str) -> None:
         job.stage = label
@@ -84,6 +89,11 @@ def _run_job(job: Job, csv_path: Path, config_path: Path | None) -> None:
         job.status = "running"
         try:
             config = AppConfig() if config_path is None else load_config(config_path).config
+            if typed:
+                portfolio = config.portfolio.model_copy(
+                    update={"importer": "generic_csv", "generic_csv": manual.MAPPING}
+                )
+                config = config.model_copy(update={"portfolio": portfolio})
             report = config.report.model_copy(update={"language": job.language})
             config = config.model_copy(update={"report": report})
             analysis = run_analysis(config, csv_path, progress=progress)
@@ -133,7 +143,21 @@ def health() -> dict[str, bool]:
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request) -> HTMLResponse:
-    return _page(request, "index.html", _language(request), languages=LANGUAGES)
+    return _page(request, "index.html", _language(request), **_form())
+
+
+def _form(
+    rows: list[manual.Row] | None = None, errors: list[manual.RowError] | None = None
+) -> dict[str, object]:
+    """What ``index.html`` needs; ``rows`` and ``errors`` come from a refused typed portfolio."""
+    return {
+        "languages": LANGUAGES,
+        "rows": rows or [manual.Row()],
+        "blank": manual.Row(),
+        "errors": errors or [],
+        "manual_open": bool(errors),
+        "max_rows": manual.MAX_ROWS,
+    }
 
 
 @app.post("/analyze")
@@ -156,6 +180,43 @@ async def analyze(
 
     _jobs[job.id] = job
     background.add_task(_run_job, job, csv_path, config_path)
+    return RedirectResponse(f"/jobs/{job.id}", status_code=303)
+
+
+@app.post("/analyze/manual", response_model=None)
+async def analyze_manual(
+    request: Request,
+    background: BackgroundTasks,
+    isin: list[str] = Form(default_factory=list),
+    name: list[str] = Form(default_factory=list),
+    quantity: list[str] = Form(default_factory=list),
+    cost: list[str] = Form(default_factory=list),
+    config_file: UploadFile | None = File(None),
+    language: str = Form("en"),
+) -> Response:
+    language = language if language in LANGUAGES else "en"
+    if not len(isin) == len(name) == len(quantity) == len(cost):
+        raise HTTPException(status_code=422, detail="The columns have different lengths")
+    rows, errors = manual.check(
+        [manual.Row(*columns) for columns in zip(isin, name, quantity, cost, strict=True)]
+    )
+    if errors:
+        page = _page(request, "index.html", language, **_form(rows or None, errors))
+        page.status_code = 422
+        return page
+
+    job = Job(id=str(uuid.uuid4()), language=language)
+    job_dir = JOBS_DIR / job.id
+    job_dir.mkdir(parents=True)
+    csv_path = job_dir / "portfolio.csv"
+    csv_path.write_text(manual.to_csv(rows), encoding="utf-8")
+    config_path = None
+    if config_file is not None and config_file.filename:
+        config_path = job_dir / "config.yaml"
+        config_path.write_bytes(await config_file.read())
+
+    _jobs[job.id] = job
+    background.add_task(_run_job, job, csv_path, config_path, True)
     return RedirectResponse(f"/jobs/{job.id}", status_code=303)
 
 

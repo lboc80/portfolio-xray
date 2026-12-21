@@ -2,9 +2,11 @@ name: Docker image
 
 # Publishes the image to Docker Hub when a version tag (v0.1.0, ...) is pushed,
 # once the CI run of that tag has finished successfully.
-# Needs, in the repository settings (Settings → Secrets and variables → Actions):
+# Needs an environment named dockerhub (Settings → Environments), with yourself
+# as required reviewer, holding:
 #   variable DOCKERHUB_USERNAME   the Docker Hub account that owns the image
 #   secret   DOCKERHUB_TOKEN      an access token with Read & Write on the repository
+# (repository-level ones work too, but then no click protects the token).
 
 on:
   workflow_run:
@@ -21,6 +23,9 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    # With required reviewers on this environment, the run waits here for a click
+    # ("Review deployments" on the run page) before anything is built or pushed.
+    environment: dockerhub
     env:
       IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/portfolio-xray
       TAG: ${{ github.event.workflow_run.head_branch }}
