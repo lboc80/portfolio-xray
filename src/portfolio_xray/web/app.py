@@ -222,6 +222,21 @@ def job_page(request: Request, job_id: str) -> Response:
     return _page(request, "job.html", job.language, job=job)
 
 
+@app.get("/jobs/{job_id}/status")
+def job_status(job_id: str) -> dict[str, object]:
+    """Where the analysis is, for the waiting page to poll instead of reloading."""
+    job = _get_job(job_id)
+    t = Translator(job.language)
+    stage = t("web.queued") if job.status == "queued" else t(job.stage_key) if job.stage else ""
+    return {
+        "status": job.status,
+        "percent": job.percent,
+        "stage": stage,
+        "error": job.error,
+        "results_url": f"/jobs/{job.id}/results" if job.status == "done" else None,
+    }
+
+
 @app.get("/jobs/{job_id}/results", response_class=HTMLResponse)
 def results(request: Request, job_id: str) -> Response:
     job = _get_job(job_id)

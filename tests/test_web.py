@@ -138,6 +138,68 @@ def test_a_file_that_is_not_an_export_shows_the_error(client: TestClient, tmp_pa
 
 def test_an_unknown_job_is_not_found(client: TestClient) -> None:
     assert client.get("/jobs/nope").status_code == 404
+    assert client.get("/jobs/nope/status").status_code == 404
+
+
+def test_the_waiting_page_polls_the_status_instead_of_reloading(
+    client: TestClient, web: ModuleType
+) -> None:
+    web._jobs["q"] = web.Job(id="q", language="it")
+    page = client.get("/jobs/q")
+    assert page.status_code == 200
+    assert '"/jobs/q/status"' in page.text
+    assert '<noscript><meta http-equiv="refresh"' in page.text  # only without JavaScript
+
+
+@pytest.mark.parametrize(
+    ("job", "expected"),
+    [
+        (
+            {"status": "queued"},
+            {
+                "status": "queued",
+                "percent": 0,
+                "stage": Translator("it")("web.queued"),
+                "results_url": None,
+            },
+        ),
+        (
+            {"status": "running", "stage": STAGES[2], "step": 3},
+            {
+                "status": "running",
+                "percent": round(100 * 3 / len(STAGES)),
+                "stage": Translator("it")("web.stage.building_the_10_year_price_panel"),
+                "results_url": None,
+            },
+        ),
+        (
+            {"status": "error", "error": "ValueError: boom"},
+            {"status": "error", "error": "ValueError: boom", "results_url": None},
+        ),
+        (
+            {"status": "done", "stage": STAGES[-1], "step": len(STAGES)},
+            {"status": "done", "percent": 100, "results_url": "/jobs/j/results"},
+        ),
+    ],
+)
+def test_the_status_says_where_the_analysis_is(
+    client: TestClient, web: ModuleType, job: dict[str, object], expected: dict[str, object]
+) -> None:
+    web._jobs["j"] = web.Job(id="j", language="it", **job)
+    response = client.get("/jobs/j/status")
+    assert response.status_code == 200
+    assert response.json().items() >= expected.items()
+
+
+def test_a_failed_upload_reports_the_error_in_the_status(
+    client: TestClient, tmp_path: Path
+) -> None:
+    bad = tmp_path / "bad.csv"
+    bad.write_text("not;a;portfolio\n")
+    job = upload(client, {"portfolio_file": bad}, "en")
+    status = client.get(f"{job}/status").json()
+    assert status["status"] == "error"
+    assert status["error"]
 
 
 def test_an_inferred_bond_is_reported_with_its_approximation(
