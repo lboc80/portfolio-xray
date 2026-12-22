@@ -10,8 +10,11 @@ here, and every bond a :class:`BondConfig`, so ``analyze portfolio.csv`` runs wi
 * ``cash_like``: a money-market name (``overnight``, ``money market``…) or
   investment focus in the fund facts, when a ``facts`` lookup is given;
 * ``bounds``: the current weight in the fund sleeve ± ``model.bounds_delta``;
-* everything else (proxy, currency exposure, look-through sources) stays
-  unset and falls back to the engine defaults.
+* ``proxy``: for a fund launched less than ``model.min_months_direct`` months
+  ago, a long-history ETF on its index or market, when the fund facts allow
+  one (see :mod:`portfolio_xray.instruments.proxies`);
+* everything else (currency exposure, look-through sources) stays unset and
+  falls back to the engine defaults.
 
 A line without a ticker is taken for a bond when OpenFIGI describes it with a
 coupon and a maturity (see :mod:`portfolio_xray.instruments.bonds`) or its name
@@ -37,6 +40,7 @@ from portfolio_xray.instruments.bonds import (
     infer_listed_bond,
     parse_description,
 )
+from portfolio_xray.instruments.proxies import ProxyChoice, proxy_for
 from portfolio_xray.instruments.resolver import IsinResolver
 from portfolio_xray.lookthrough.issuers.etfcompare import FundFacts
 from portfolio_xray.portfolio.schema import Portfolio, Position
@@ -141,16 +145,23 @@ def complete_config(
                 "ticker_resolved", f"{p.isin}: ticker {ticker} (OpenFIGI)", isin=p.isin
             )
         else:
+            known = facts(p.isin) if facts is not None else None
             by_name = is_cash_like(p.name)
-            by_facts = False
-            if not by_name and facts is not None:
-                known = facts(p.isin)
-                by_facts = known is not None and is_cash_like(known.focus)
+            by_facts = not by_name and known is not None and is_cash_like(known.focus)
+            choice = None
+            if not (by_name or by_facts):
+                choice = proxy_for(known, as_of, config.model.min_months_direct)
             instruments[p.isin] = InstrumentConfig(
-                ticker=ticker, label=p.name, cash_like=by_name or by_facts
+                ticker=ticker,
+                label=p.name,
+                cash_like=by_name or by_facts,
+                proxy=None if choice is None else choice.proxy,
+                proxy_fallback=None if choice is None else choice.fallback,
             )
             if by_facts:
                 cash_by_facts.add(p.isin)
+            if choice is not None:
+                _note_proxy(p, choice, diagnostics)
             inferred.append(p)
 
     if inferred:
@@ -183,6 +194,33 @@ def complete_config(
     if skipped and not config.instruments:
         update["portfolio"] = config.portfolio.model_copy(update={"unknown_isin": "warn"})
     return config.model_copy(update=update) if update else config
+
+
+def _note_proxy(p: Position, choice: ProxyChoice, diagnostics: Diagnostics) -> None:
+    """Say which history stands in for a young fund's, and how close it is."""
+    context = {
+        "isin": p.isin,
+        "name": p.name,
+        "months": choice.months,
+        "proxy": choice.proxy,
+        "matched": choice.matched,
+    }
+    if choice.basis == "index":
+        diagnostics.warn(
+            "proxy_by_index",
+            f"{p.name} ({p.isin}) was launched {choice.months} months ago: before its first"
+            f" price its history is that of {choice.proxy}, a fund on the same index or a very"
+            f" close one ({choice.matched})",
+            **context,
+        )
+    else:
+        diagnostics.warn(
+            "proxy_by_focus",
+            f"{p.name} ({p.isin}) was launched {choice.months} months ago: before its first"
+            f" price its history is that of {choice.proxy}, a broad fund of the same market"
+            f" ({choice.matched}), not of its own index; an approximation",
+            **context,
+        )
 
 
 def _bond(

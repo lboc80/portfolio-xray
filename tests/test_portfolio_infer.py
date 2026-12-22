@@ -125,6 +125,60 @@ def test_cash_like_from_the_fund_facts() -> None:
     assert CASH in asked
 
 
+def test_a_young_fund_gets_a_proxy_from_its_index_or_its_market() -> None:
+    config = AppConfig()
+    diag = Diagnostics()
+    known = {  # the portfolio is dated 1 January 2026
+        WORLD: FundFacts("n", "Equity, World", "FTSE Global All Cap", "18 August 2025"),
+        SMALL: FundFacts("n", "Equity, Europe, Industrials", "Some Defence", "4 March 2025"),
+        CASH: FundFacts("n", "Money Market, EUR", "Solactive €STR", "1 June 2025"),
+    }
+    fake = figi(**{WORLD: "WRLD", SMALL: "SMLL", CASH: "OVRN"})
+    done = complete_config(config, portfolio(), resolver(fake, diag, config), diag, known.get)
+    world, small, cash = (done.instruments[i] for i in (WORLD, SMALL, CASH))
+    assert (world.proxy, world.proxy_fallback) == ("VWRL.AS", "VT")
+    assert (small.proxy, small.proxy_fallback) == ("SMEA.MI", "IEUR")
+    assert cash.proxy is None  # cash has no history to borrow
+    by_code = {d.code: d.context for d in diag if d.code.startswith("proxy_")}
+    assert by_code["proxy_by_index"] == {
+        "isin": WORLD,
+        "name": "TEST WORLD UCITS ETF",
+        "months": 5,
+        "proxy": "VWRL.AS",
+        "matched": "FTSE Global All Cap",
+    }
+    assert by_code["proxy_by_focus"]["isin"] == SMALL
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        FundFacts("n", "Equity, World", "MSCI World", "23 July 2019"),  # old enough
+        FundFacts("n", "Commodities, Gold", "LBMA Gold", "1 October 2025"),  # no match
+        FundFacts("n", "Equity, World", "MSCI World", "recently"),  # no date
+        None,  # the service does not know it
+    ],
+)
+def test_no_proxy_without_a_young_fund_on_a_known_index(facts: FundFacts | None) -> None:
+    config = AppConfig()
+    diag = Diagnostics()
+    fake = figi(**{WORLD: "WRLD"})
+    done = complete_config(config, portfolio(), resolver(fake, diag, config), diag, lambda _: facts)
+    assert done.instruments[WORLD].proxy is None
+    assert not diag.has("proxy_by_index") and not diag.has("proxy_by_focus")
+
+
+def test_a_configured_young_fund_keeps_its_own_proxy() -> None:
+    mine = InstrumentConfig(ticker="MINE.MI", bounds=(0.1, 0.9), proxy="MY.PROXY")
+    config = AppConfig(instruments={WORLD: mine})
+    diag = Diagnostics()
+    young = FundFacts("n", "Equity, World", "FTSE All-World", "1 December 2025")
+    done = complete_config(
+        config, portfolio(), resolver(figi(), diag, config), diag, lambda _: young
+    )
+    assert done.instruments[WORLD] == mine
+
+
 def test_a_configured_instrument_is_never_touched() -> None:
     mine = InstrumentConfig(ticker="MINE.MI", bounds=(0.1, 0.9), label="Mine")
     config = AppConfig(instruments={WORLD: mine})

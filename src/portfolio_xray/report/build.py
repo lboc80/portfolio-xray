@@ -34,6 +34,9 @@ SECTIONS: dict[str, SectionBuilder] = {
 
 CONCLUSIONS = "conclusions"
 
+_UP_FRONT = ("bounds_recomputed", "proxy_by_index", "proxy_by_focus")
+"""Diagnostics said at the start of the report, after the lines left out."""
+
 
 def select_sections(requested: Sequence[str] | None) -> list[str]:
     """The section keys to build, in report order.
@@ -80,7 +83,7 @@ def build_document(
         facts += (t("document.left_out", value=f"{value:,.0f}", share=f"{share:.1%}"),)
     # Said up front, in whichever section comes first.
     notes = left_out(analysis.diagnostics)
-    notes += [d for d in analysis.diagnostics if d.code == "bounds_recomputed"]
+    notes += [d for d in analysis.diagnostics if d.code in _UP_FRONT]
     if notes:
         callouts = tuple(Callout(t.diagnostic(d), "warning") for d in notes)
         built = (replace(built[0], blocks=callouts + built[0].blocks), *built[1:])

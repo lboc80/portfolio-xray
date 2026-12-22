@@ -121,15 +121,16 @@ def estimate_parameters(
     diagnostics = Diagnostics()
     mu_asset: dict[str, float] = {}
     sig_asset: dict[str, float] = {}
+    months_of: dict[str, int] = {}
     for t in tickers:
         r = monthly_panel[t].dropna().pct_change().dropna()
-        months = len(r)
+        months = months_of[t] = len(r)
         sig_a = float(r.std(ddof=1) * np.sqrt(12))
         if cash_like_yields and t in cash_like_yields:
             # A money-market fund earns today's measured rate, not its history
             # discounted; the volatility floor keeps the covariance positive.
             mu_asset[t] = float(cash_like_yields[t])
-            sig_asset[t] = max(sig_a, 1e-4)
+            sig_asset[t] = max(sig_a, 1e-4) if np.isfinite(sig_a) else 1e-4
             continue
         if months < min_months:
             mu_use = mu_default
@@ -148,19 +149,38 @@ def estimate_parameters(
         mu_asset[t] = float(mu_use)
         sig_asset[t] = sig_a
 
-    common_returns = monthly_panel.pct_change(fill_method=None).dropna()
+    all_returns = monthly_panel.pct_change(fill_method=None)
+    common_returns = all_returns.dropna()
+    short = _too_short(all_returns, common_returns, min_months)
+    if short:
+        # Too few months shared by every fund: the correlations and the
+        # bootstrap are estimated on the others, and the short ones are given
+        # the typical volatility and correlation of the funds that are not cash.
+        long_ = [t for t in tickers if t not in short]
+        common_returns = all_returns[long_].dropna()
     corr_np = common_returns.corr().fillna(0.0).to_numpy(copy=True)
     np.fill_diagonal(corr_np, 1.0)
     corr = pd.DataFrame(corr_np, index=common_returns.columns, columns=common_returns.columns)
+    if short:
+        corr = _with_short(
+            corr, short, tickers, months_of, sig_asset, cash_like_yields or {}, diagnostics
+        )
+    for t in tickers:  # a fund with fewer than two returns, when no other can stand in
+        if not np.isfinite(sig_asset[t]):
+            sig_asset[t] = _DEFAULT_SIGMA
 
     mu_p = float(np.sum([raw_weights[i] * mu_asset[tickers[i]] for i in range(len(tickers))]))
-    sig_vec = np.array([sig_asset[t] for t in common_returns.columns])
-    ordered_weights = np.array([raw_weights[tickers.index(c)] for c in common_returns.columns])
-    cov = np.outer(sig_vec, sig_vec) * corr.to_numpy()
+    sig_vec = np.array([sig_asset[t] for t in corr.columns])
+    ordered_weights = np.array([raw_weights[tickers.index(c)] for c in corr.columns])
+    cov = _positive_definite(np.outer(sig_vec, sig_vec) * corr.to_numpy())
     sig_p = float(np.sqrt(float(ordered_weights @ cov @ ordered_weights)))
-    port_rets = common_returns.to_numpy() @ ordered_weights
+    if short:
+        sleeve = np.array([raw_weights[tickers.index(c)] for c in common_returns.columns])
+        port_rets = common_returns.to_numpy() @ (sleeve / sleeve.sum())
+    else:
+        port_rets = common_returns.to_numpy() @ ordered_weights
 
-    asset_order = list(common_returns.columns)
+    asset_order = list(corr.columns)
     mu_annual = np.array([mu_asset[t] for t in asset_order])
     per_asset = {t: (mu_asset[t], sig_asset[t]) for t in tickers}
 
@@ -175,6 +195,95 @@ def estimate_parameters(
         per_asset=per_asset,
         diagnostics=diagnostics,
     )
+
+
+_DEFAULT_SIGMA = 0.15
+"""Annual volatility of a fund with no usable history when no other fund has one."""
+
+
+def _too_short(all_returns: pd.DataFrame, common: pd.DataFrame, min_months: int) -> list[str]:
+    """The funds whose short history leaves fewer than ``min_months`` common months.
+
+    Empty when the common window is long enough, or when leaving them out
+    would leave no fund with two common months.
+    """
+    if len(common) >= min_months:
+        return []
+    short = [t for t in all_returns.columns if all_returns[t].count() < min_months]
+    long_ = [t for t in all_returns.columns if t not in short]
+    if not short or not long_ or len(all_returns[long_].dropna()) < 2:
+        return []
+    return short
+
+
+_OWN_SIGMA_MONTHS = 12
+"""Months of its own returns from which a short fund keeps its own volatility."""
+
+
+def _with_short(
+    corr: pd.DataFrame,
+    short: list[str],
+    tickers: list[str],
+    months: Mapping[str, int],
+    sig_asset: dict[str, float],
+    cash_like: Mapping[str, float],
+    diagnostics: Diagnostics,
+) -> pd.DataFrame:
+    """``corr`` of the long funds extended to every fund of ``tickers``.
+
+    A short fund (not cash) correlates with every other fund that is not cash
+    at the average correlation among the long funds that are not cash (at
+    least zero), and with cash at zero. Its volatility is its own when it has
+    a year of returns, else the median of the long funds that are not cash.
+    ``sig_asset`` is updated in place.
+    """
+    risky = [t for t in corr.columns if t not in cash_like]
+    block = corr.loc[risky, risky].to_numpy()
+    pairs = block[~np.eye(len(risky), dtype=bool)]
+    rho = max(0.0, float(pairs.mean())) if pairs.size else 0.0
+    sigmas = [sig_asset[t] for t in risky if np.isfinite(sig_asset[t])]
+    typical = float(np.median(sigmas)) if sigmas else _DEFAULT_SIGMA
+
+    full = pd.DataFrame(0.0, index=tickers, columns=tickers)
+    full.loc[corr.index, corr.columns] = corr
+    for t in short:
+        if t in cash_like:
+            full.loc[t, t] = 1.0
+            continue
+        others = [u for u in tickers if u != t and u not in cash_like]
+        full.loc[t, others] = rho
+        full.loc[others, t] = rho
+        full.loc[t, t] = 1.0
+        own = sig_asset[t]
+        if months[t] < _OWN_SIGMA_MONTHS or not np.isfinite(own):
+            sig_asset[t] = typical
+        diagnostics.warn(
+            "mc_short_history_estimated",
+            f"{t}: only {months[t]} months of history; in the simulations its volatility is"
+            f" {sig_asset[t]:.1%} and its correlation with the other funds {rho:.2f}, estimated"
+            " from the funds with a longer history.",
+            ticker=t,
+            months=months[t],
+            sigma=sig_asset[t],
+            rho=rho,
+        )
+    return full
+
+
+def _positive_definite(cov: np.ndarray) -> np.ndarray:
+    """``cov`` itself when it is positive definite, else the closest such
+    matrix with the same variances (negative eigenvalues raised to a floor)."""
+    try:
+        np.linalg.cholesky(cov)
+        return cov
+    except np.linalg.LinAlgError:
+        pass
+    variances = np.diag(cov).copy()
+    values, vectors = np.linalg.eigh(cov)
+    floor = max(float(values.max()), 1e-12) * 1e-8
+    fixed = (vectors * np.maximum(values, floor)) @ vectors.T
+    scale = np.sqrt(variances / np.diag(fixed))
+    return np.asarray(fixed * np.outer(scale, scale), dtype=float)
 
 
 def simulate_gbm(

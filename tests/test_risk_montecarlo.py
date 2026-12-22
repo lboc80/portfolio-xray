@@ -357,3 +357,75 @@ def test_market_history_picks_the_longest_candidate() -> None:
     got = market_history([short, None, long_], min_months=120)
     assert got is not None and len(got) == 199
     assert market_history([short.iloc[:50]], min_months=120) is None
+
+
+def _synthetic_panel() -> pd.DataFrame:
+    """Five years of three funds and a money-market one, plus a fund listed a month ago."""
+    rng = np.random.default_rng(7)
+    idx = pd.date_range("2020-01-31", periods=61, freq="ME")
+    market = rng.normal(0.006, 0.04, len(idx))
+    columns = {
+        t: 100 * np.cumprod(1 + market + rng.normal(0, s, len(idx)))
+        for t, s in (("A", 0.01), ("B", 0.02), ("C", 0.03))
+    }
+    columns["CASH"] = 100 * np.cumprod(np.full(len(idx), 1.002))
+    panel = pd.DataFrame(columns, index=idx)
+    panel["NEW"] = np.nan
+    panel.loc[idx[-2:], "NEW"] = [100.0, 101.0]
+    return panel
+
+
+def _estimate(panel: pd.DataFrame) -> MonteCarloParameters:
+    weights = dict.fromkeys(panel.columns, 1000.0)
+    return estimate_parameters(
+        panel,
+        weights,
+        cash_like_yields={"CASH": 0.02},
+        min_months=24,
+        mu_cap=0.12,
+        mu_floor=0.0,
+        mu_default=0.07,
+        mu_discount=1.0,
+    )
+
+
+def test_a_fund_listed_a_month_ago_borrows_the_others_volatility_and_correlation() -> None:
+    params = _estimate(_synthetic_panel())
+    assert params.asset_order == ["A", "B", "C", "CASH", "NEW"]
+    assert np.isfinite(params.cov_annual).all() and np.isfinite(params.sigma_portfolio)
+    np.linalg.cholesky(params.cov_annual / 12)  # the simulation can draw from it
+    # the bootstrap keeps the five years of the others, not the one shared month
+    assert len(params.portfolio_returns) == 60
+    sig = np.sqrt(np.diag(params.cov_annual))
+    assert sig[4] == pytest.approx(np.median(sig[:3]))
+    corr = params.cov_annual / np.outer(sig, sig)
+    assert corr[4, 3] == pytest.approx(0.0, abs=1e-9)  # not correlated with cash
+    others = corr[:3, :3][~np.eye(3, dtype=bool)].mean()
+    np.testing.assert_allclose(corr[4, :3], others, rtol=1e-6)
+    (note,) = [d for d in params.diagnostics if d.code == "mc_short_history_estimated"]
+    assert note.context["ticker"] == "NEW" and note.context["months"] == 1
+    traj = simulate_multivariate(
+        5000.0,
+        0.0,
+        params,
+        0.0,
+        0.0,
+        0.0,
+        None,
+        horizon_years=2,
+        steps_per_year=12,
+        n_simulations=50,
+        seed=1,
+    )
+    assert np.isfinite(traj).all()
+
+
+def test_funds_with_enough_shared_months_are_left_as_they_are() -> None:
+    panel = _synthetic_panel().drop(columns="NEW")
+    params = _estimate(panel)
+    assert not params.diagnostics.has("mc_short_history_estimated")
+    returns = panel.pct_change(fill_method=None).dropna()
+    sig = np.sqrt(np.diag(params.cov_annual))
+    np.testing.assert_allclose(
+        params.cov_annual / np.outer(sig, sig), returns.corr().to_numpy(), atol=1e-12
+    )

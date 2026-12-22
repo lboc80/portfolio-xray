@@ -44,8 +44,9 @@ def render_draft(
         "# Every value below is a guess: tickers come from OpenFIGI, labels from the",
         "# portfolio file, `bounds` are the current weight in the fund sleeve +/- the",
         "# model's `bounds_delta` (delete the line to have them follow the portfolio).",
-        "# Fields left out (proxy, currency_exposure, holdings_sources...) use the",
-        "# engine defaults; see examples/config.example.yaml for all of them.",
+        "# A young fund gets a long-history `proxy` on its index or market. Fields left",
+        "# out (currency_exposure, holdings_sources...) use the engine defaults; see",
+        "# examples/config.example.yaml for all of them.",
         "",
     ]
 
