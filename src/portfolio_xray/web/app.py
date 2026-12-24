@@ -4,6 +4,9 @@ It runs the same pipeline and builds the same report as ``portfolio-xray
 analyze``. Uploads and reports are kept in ``PA_JOBS_DIR``; when it is not set
 they go to a temporary folder that is removed when the server stops.
 
+The uploaded files are deleted as soon as the analysis ends. The report, and
+the job with it, is deleted ``PA_REPORT_MINUTES`` minutes later (30 by default).
+
 Start it with ``portfolio-xray web`` (after ``pip install "portfolio-xray[web]"``) or
 ``uvicorn portfolio_xray.web.app:app``.
 """
@@ -13,6 +16,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import tempfile
 import threading
 import uuid
@@ -47,6 +51,9 @@ _temporary = (
 JOBS_DIR = Path(os.environ["PA_JOBS_DIR"] if _temporary is None else _temporary.name)
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
 
+# How long a finished report stays on the server before it is deleted.
+REPORT_SECONDS = 60 * float(os.environ.get("PA_REPORT_MINUTES", "30"))
+
 # One analysis at a time: they share the price sources, the caches and matplotlib.
 _one_at_a_time = threading.Lock()
 
@@ -73,6 +80,12 @@ class Job:
 
 
 _jobs: dict[str, Job] = {}
+
+
+def _expire(job_id: str) -> None:
+    """Forget the job and delete its folder, report included."""
+    _jobs.pop(job_id, None)
+    shutil.rmtree(JOBS_DIR / job_id, ignore_errors=True)
 
 
 def _run_job(job: Job, portfolio_path: Path, config_path: Path | None) -> None:
@@ -102,6 +115,14 @@ def _run_job(job: Job, portfolio_path: Path, config_path: Path | None) -> None:
             logger.exception("job %s failed", job.id)
             job.error = f"{type(exc).__name__}: {exc}"
             job.status = "error"
+        finally:
+            # The portfolio is not needed any more: only the report stays, and not for long.
+            for path in portfolio_path.parent.iterdir():
+                if path != job.pdf_path:
+                    path.unlink(missing_ok=True)
+            timer = threading.Timer(REPORT_SECONDS, _expire, args=(job.id,))
+            timer.daemon = True
+            timer.start()
 
 
 app = FastAPI(title="Portfolio X-ray", docs_url=None, redoc_url=None)
@@ -242,7 +263,8 @@ def results(request: Request, job_id: str) -> Response:
     job = _get_job(job_id)
     if job.status != "done":
         return RedirectResponse(f"/jobs/{job.id}")
-    return _page(request, "results.html", job.language, job=job)
+    minutes = round(REPORT_SECONDS / 60)
+    return _page(request, "results.html", job.language, job=job, minutes=minutes)
 
 
 @app.get("/jobs/{job_id}/report.pdf")

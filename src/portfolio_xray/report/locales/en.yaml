@@ -231,6 +231,7 @@ web:
   ready: "Your report is ready"
   download: "Download the PDF"
   again: "New analysis"
+  expires: "The report is deleted from the server {minutes} minutes after it was made, and the uploaded file already is: download the PDF to keep it."
   bond_notes: "Bonds modelled approximately"
   left_out: "Left out of the analysis"
   stage:

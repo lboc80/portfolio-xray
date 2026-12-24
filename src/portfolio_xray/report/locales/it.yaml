@@ -299,6 +299,7 @@ web:
   ready: "Il report è pronto"
   download: "Scarica il PDF"
   again: "Nuova analisi"
+  expires: "Il report viene cancellato dal server {minutes} minuti dopo essere stato creato, e il file caricato lo è già: scarica il PDF per tenerlo."
   bond_notes: "Obbligazioni calcolate in modo approssimato"
   left_out: "Escluse dall'analisi"
   stage:

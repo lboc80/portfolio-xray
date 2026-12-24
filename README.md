@@ -224,7 +224,8 @@ portfolio-xray web
 ```
 
 Then open <http://localhost:8080> (`--port` changes it). Without `PA_JOBS_DIR`, uploads and reports
-go to a temporary folder that is removed when the server stops. With Docker, see above or run
+go to a temporary folder that is removed when the server stops. The uploaded file is deleted as
+soon as the analysis ends, and the report `PA_REPORT_MINUTES` minutes later (30 by default). With Docker, see above or run
 `docker compose up --build` from a clone. The page has no login: keep it on your computer.
 
 The page uses [DaisyUI](https://daisyui.com), compiled into

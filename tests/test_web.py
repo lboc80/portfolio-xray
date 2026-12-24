@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -313,3 +314,36 @@ def test_the_same_isin_twice_is_refused(client: TestClient, web: ModuleType) -> 
 def test_columns_of_different_lengths_are_refused(client: TestClient) -> None:
     response = client.post("/analyze/manual", data={"isin": ["IE00B4L5Y983"], "name": []})
     assert response.status_code == 422
+
+
+def test_the_uploaded_files_are_deleted_once_the_report_is_made(
+    client: TestClient, web: ModuleType, examples_dir: Path
+) -> None:
+    scenario = reference_scenario()
+    with activate(scenario.yahoo, scenario.http):
+        job = upload(
+            client,
+            {
+                "portfolio_file": examples_dir / "example_portfolio.csv",
+                "config_file": examples_dir / "config.example.yaml",
+            },
+            "en",
+        )
+    job_dir = web.JOBS_DIR / job.rsplit("/", 1)[-1]
+    assert [path.name for path in job_dir.iterdir()] == ["report.pdf"]
+    assert "deleted from the server 30 minutes" in client.get(f"{job}/results").text
+
+
+def test_a_job_and_its_folder_are_deleted_when_the_time_is_up(
+    client: TestClient, web: ModuleType, tmp_path: Path
+) -> None:
+    web.REPORT_SECONDS = 0
+    bad = tmp_path / "bad.csv"
+    bad.write_text("not;a;portfolio\n")
+    job = upload(client, {"portfolio_file": bad}, "en")
+    job_dir = web.JOBS_DIR / job.rsplit("/", 1)[-1]
+    deadline = time.monotonic() + 5
+    while job_dir.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not job_dir.exists()
+    assert client.get(f"{job}/status").status_code == 404
