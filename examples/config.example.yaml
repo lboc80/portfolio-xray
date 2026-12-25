@@ -259,6 +259,7 @@ model:
     seed: 42
   stress:
     market_proxy: ACWI
+    min_coverage: 0.90                # with data for less of the portfolio, the loss is n/a
     historical:                       # real peak-to-trough replays
       - name: Global financial crisis 2008
         start: 2007-10-09
@@ -325,7 +326,7 @@ model:
     usd_high: 0.45
     highlight_high: 0.10
     highlight_overweight: 0.05
-    overlap_high: 0.50
+    overlap_high: 0.50                # overlap of the weights inside the two funds
     us_holdings_high: 0.55
     maxdd_severe: -0.40
     sharpe_gap: 0.30

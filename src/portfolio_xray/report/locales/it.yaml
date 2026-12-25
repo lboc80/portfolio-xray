@@ -166,9 +166,14 @@ rules:
   underweight: sottopeso rispetto al mercato.
   in_line: in linea col mercato.
   overlap_high: >-
-    Fondi in gran parte sovrapposti: nella coppia {pair} il {max} del fondo più
-    piccolo è già dentro l'altro. Il {multi} della parte azionaria arriva da
+    Fondi in gran parte uguali: nella coppia {pair} i pesi dei titoli
+    coincidono per il {max}. Il {multi} della parte azionaria arriva da
     più di un fondo: è complessità che non compra diversificazione.
+  overlap_tilt: >-
+    Stessi titoli, pesi diversi: nella coppia {pair} il {max} del fondo più
+    piccolo è già dentro l'altro, ma i pesi dei titoli coincidono solo per il
+    {weight}. Il fondo più piccolo non è un doppione: aumenta il peso di alcuni
+    titoli, più che aggiungerne di nuovi.
   overlap_low: >-
     Sovrapposizione massima tra fondi {max} ({pair}): i fondi comprano cose in
     larga parte diverse.
@@ -188,7 +193,7 @@ rules:
     historical: storico
     parametric: ipotetico
   mean_historical: "Perdita media sugli scenari storici reali: {pct}."
-  stress_incomplete: "Stress test incompleto: {items} (perdite sottostimate)."
+  stress_incomplete: "Stress test incompleto: {items}. Se i dati mancanti sono troppi la perdita è n.d., altrimenti è sottostimata."
   stress_missing: "{name} senza dati per {share} dei fondi"
   mc_projection: >-
     Proiezione a {years} anni (Monte Carlo multivariato): CAGR mediano {cagr};
@@ -218,7 +223,7 @@ rules:
 document:
   as_of: "Generato il {date}"
   value: "Portafoglio: EUR {value}"
-  positions: "{funds} fondi, {bonds} obbligazioni"
+  positions: "{funds} fondi, {bonds} obbligazioni singole"
   left_out: "Non analizzati: EUR {value} ({share} del portafoglio). Il valore qui sopra e tutti i numeri del report riguardano il resto."
 
 common:
@@ -260,6 +265,7 @@ diagnostics:
   holdings_unavailable: "{ticker}: N/D: serve il file esatto dell'emittente in holdings/"
   holdings_source_failed: "{ticker}: {reason}"
   holdings_file_unreadable: "{ticker}: file manuale {file} non utilizzabile ({error})"
+  lookthrough_not_equity: "{tickers}: non sono fondi azionari, quindi restano fuori dal look-through; le percentuali della parte azionaria riguardano gli altri fondi."
   lookthrough_no_equity: "Nessun fondo azionario da analizzare in trasparenza."
   lookthrough_low_coverage: "Le partecipazioni coprono solo il {coverage:.0%} dell'azionario (minimo {minimum:.0%}): società, paesi e settori non sarebbero rappresentativi, quindi vengono saltati."
 
@@ -405,6 +411,7 @@ sections:
     replay_title: Rendimenti dei fondi negli scenari storici
     replay_note: n.d. = il fondo non ha dati in quella finestra.
     uncovered: "{name}: nessun dato per il {share} dei fondi ({tickers}): perdite sottostimate."
+    uncovered_unknown: "{name}: nessun dato per il {share} dei fondi ({tickers}): troppo pochi dati per stimare la perdita, che resta n.d."
     betas_title: Beta di mercato usati dagli scenari ipotetici
     beta: Beta
   monte_carlo:
@@ -496,10 +503,13 @@ sections:
     shared_eur: In comune (EUR)
     share_a: "% del 1°"
     share_b: "% del 2°"
+    weight_overlap: Pesi uguali
     common_companies: Aziende in comune
     pairs_note: >-
       In comune = somma, azienda per azienda, del minore tra i due importi; le
-      quote sono rispetto all'intero fondo.
+      quote sono rispetto all'intero fondo e dipendono da quanto è investito in
+      ciascuno. Pesi uguali = somma del minore tra i due pesi interni ai fondi:
+      non dipende dagli importi (100% = stesso fondo).
   conclusions:
     title: Conclusioni
     summary: lettura automatica dei risultati a regole

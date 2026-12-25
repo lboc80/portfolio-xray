@@ -574,9 +574,20 @@ def run_analysis(
 
 # ------------------------------------------------------------------ helpers
 def _equity_values(config: AppConfig, values: dict[str, float]) -> dict[str, float]:
-    """The fund positions that are looked through (cash-like funds are not)."""
-    cash_like = {c.ticker for c in config.instruments.values() if c.cash_like and c.ticker}
-    return {t: v for t, v in values.items() if t not in cash_like}
+    """The fund positions that are looked through: not the cash-like funds,
+    nor those known to hold bonds, commodities or anything but equity."""
+    excluded = {c.ticker for c in config.instruments.values() if c.cash_like and c.ticker}
+    excluded |= set(_not_equity(config, values))
+    return {t: v for t, v in values.items() if t not in excluded}
+
+
+def _not_equity(config: AppConfig, values: dict[str, float]) -> list[str]:
+    """The funds held, other than cash-like ones, whose asset class is not equity."""
+    return [
+        c.ticker
+        for c in config.instruments.values()
+        if c.ticker in values and not c.cash_like and c.asset_class not in (None, "equity")
+    ]
 
 
 def fetch_fund_holdings(
@@ -640,6 +651,14 @@ def run_lookthrough(
     cfg = config.model.lookthrough
     if not cfg.enabled:
         return None
+    if not_equity := _not_equity(config, values):
+        tickers = ", ".join(not_equity)
+        diag.info(
+            "lookthrough_not_equity",
+            f"{tickers}: not equity funds, so they are outside the look-through; its"
+            " percentages of the equity are about the other funds.",
+            tickers=tickers,
+        )
     if not _equity_values(config, values):
         diag.info("lookthrough_no_equity", "No equity fund to look through.")
         return None
@@ -1243,7 +1262,14 @@ def _run_stress(
     bond_durations = {b.isin: b.modified_duration for b in bonds}
     bond_names = {b.isin: b.config.name for b in bonds}
     historical = run_historical(
-        stress_cfg.historical, replay, values, bond_vals, bond_durations, bond_names, total_value
+        stress_cfg.historical,
+        replay,
+        values,
+        bond_vals,
+        bond_durations,
+        bond_names,
+        total_value,
+        stress_cfg.min_coverage,
     )
     parametric = run_parametric(
         stress_cfg.parametric,

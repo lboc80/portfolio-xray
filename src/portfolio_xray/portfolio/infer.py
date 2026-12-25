@@ -9,6 +9,8 @@ here, and every bond a :class:`BondConfig`, so ``analyze portfolio.csv`` runs wi
 * ``label``: the name in the export;
 * ``cash_like``: a money-market name (``overnight``, ``money market``…) or
   investment focus in the fund facts, when a ``facts`` lookup is given;
+* ``asset_class``: from the same investment focus, so that bond and commodity
+  funds stay out of the equity look-through;
 * ``bounds``: the current weight in the fund sleeve ± ``model.bounds_delta``;
 * ``proxy``: for a fund launched less than ``model.min_months_direct`` months
   ago, a long-history ETF on its index or market, when the fund facts allow
@@ -30,6 +32,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from datetime import date
+from typing import Literal
 
 from portfolio_xray.config.models import AppConfig, BondConfig, InstrumentConfig
 from portfolio_xray.diagnostics import Diagnostics
@@ -47,6 +50,7 @@ from portfolio_xray.portfolio.schema import Portfolio, Position
 
 __all__ = [
     "BOND_NOTES",
+    "asset_class_of",
     "complete_config",
     "is_bond_like",
     "is_cash_like",
@@ -70,6 +74,17 @@ _CASH_NAME = re.compile(
     r"\b(OVERNIGHT|MONEY\s+MARKET|MONETARIO|LIQUIDITY|ULTRA\s*SHORT|ESTR|€STR|EONIA)\b", re.I
 )
 
+AssetClass = Literal["equity", "bond", "commodity", "other"]
+#: First part of the investment focus in the fund facts -> asset class.
+_ASSET_CLASSES: dict[str, AssetClass] = {
+    "equity": "equity",
+    "real estate": "equity",
+    "bonds": "bond",
+    "commodities": "commodity",
+    "precious metals": "commodity",
+    "cryptocurrencies": "other",
+}
+
 
 def is_bond_like(name: str) -> bool:
     """The export name says government/corporate bond rather than fund."""
@@ -79,6 +94,12 @@ def is_bond_like(name: str) -> bool:
 def is_cash_like(name: str) -> bool:
     """The fund name says money market / overnight rate."""
     return _CASH_NAME.search(name) is not None
+
+
+def asset_class_of(focus: str) -> AssetClass | None:
+    """The asset class an investment focus such as ``Bonds, EUR, World`` starts
+    with; ``None`` when it does not say."""
+    return _ASSET_CLASSES.get(focus.split(",")[0].strip().lower())
 
 
 def position_size(p: Position, total: float) -> dict[str, str]:
@@ -155,6 +176,7 @@ def complete_config(
                 ticker=ticker,
                 label=p.name,
                 cash_like=by_name or by_facts,
+                asset_class=None if known is None else asset_class_of(known.focus),
                 proxy=None if choice is None else choice.proxy,
                 proxy_fallback=None if choice is None else choice.fallback,
             )

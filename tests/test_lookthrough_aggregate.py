@@ -26,7 +26,7 @@ from portfolio_xray.lookthrough.aggregate import (
 from portfolio_xray.lookthrough.fetch import FundHoldings
 from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
 from tests.test_lookthrough_fetch import EQUITY_ETFS, lookup
-from tests.test_lookthrough_normalize import COUNTRY_IT_TO_EN, SECTOR_IT_TO_EN
+from tests.test_lookthrough_normalize import COUNTRY_IT_TO_EN, SECTOR_IT_TO_EN, fixed_key
 
 IT_TO_EN_COUNTRY = {**COUNTRY_IT_TO_EN, "Altri paesi": "Other countries", "n.d.": "n/a"}
 IT_TO_EN_SECTOR = {**SECTOR_IT_TO_EN, "n.d.": "n/a"}
@@ -87,7 +87,8 @@ def test_rows_match_the_reference(rows: pd.DataFrame, reference: dict[str, Any])
     assert rows["value_eur"].to_numpy() == pytest.approx(ref["valore_eur"].to_numpy(), rel=1e-9)
     # the key of a residual row repeats its name, so only itemised keys are language-free
     itemised = ~rows["residual"]
-    assert rows.loc[itemised, "key"].tolist() == ref.loc[itemised.to_numpy(), "chiave"].tolist()
+    legacy = ref.loc[itemised.to_numpy(), "chiave"]
+    assert rows.loc[itemised, "key"].tolist() == [fixed_key(k) for k in legacy]
 
 
 def test_coverage_matches_the_reference(

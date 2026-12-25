@@ -15,7 +15,7 @@ version instead.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal, cast
@@ -29,6 +29,7 @@ from portfolio_xray.diagnostics import Diagnostics
 __all__ = [
     "FactorSensitivities",
     "StressResult",
+    "by_loss",
     "covers_start",
     "estimate_betas",
     "estimate_factor_sensitivities",
@@ -305,11 +306,18 @@ class StressResult:
 
     name: str
     kind: Literal["historical", "parametric"]
-    loss_amount: float
-    loss_pct: float
-    value_after: float
-    detail: dict[str, tuple[float, str]]
+    loss_amount: float | None
+    """``None``, like ``loss_pct`` and ``value_after``, when too little of the
+    portfolio has data in the scenario for a loss to mean anything."""
+    loss_pct: float | None
+    value_after: float | None
+    detail: dict[str, tuple[float | None, str]]
     proxies_used: list[str]
+
+
+def by_loss(results: Iterable[StressResult]) -> list[StressResult]:
+    """Worst loss first; the scenarios with no computable loss last."""
+    return sorted(results, key=lambda r: (r.loss_pct is None, r.loss_pct or 0.0))
 
 
 def run_historical(
@@ -320,18 +328,27 @@ def run_historical(
     bond_durations: Mapping[str, float],
     bond_names: Mapping[str, str],
     total_value: float,
+    min_coverage: float = 0.0,
 ) -> list[StressResult]:
     """Apply the real historical changes selected by :func:`historical_replay`
-    to the portfolio."""
+    to the portfolio.
+
+    A fund with no data has an unknown change, not a zero one. When the funds
+    with no data are more than ``1 - min_coverage`` of ``total_value``, or
+    there is data for none of the portfolio, the loss is ``None``; otherwise
+    it is the loss of the covered part, an underestimate.
+    """
     results: list[StressResult] = []
     for scenario in scenarios:
         loss = 0.0
-        detail: dict[str, tuple[float, str]] = {}
+        missing = 0.0
+        detail: dict[str, tuple[float | None, str]] = {}
         proxies_used: list[str] = []
         for t, v in values.items():
             change, source = replay[scenario.name][t]
             if change is None:
-                detail[t] = (0.0, "n/a")
+                detail[t] = (None, "n/a")
+                missing += v
                 continue
             loss += v * change
             detail[t] = (change, source)
@@ -341,13 +358,15 @@ def run_historical(
             shock = price_change_for_shock(bond_durations[isin], scenario.rate_shock_bps)
             loss += v * shock
             detail[bond_names[isin]] = (shock, "duration")
+        nothing = missing > 0 and missing >= sum(values.values()) and not bond_values
+        known = not nothing and missing / total_value <= 1.0 - min_coverage + 1e-9
         results.append(
             StressResult(
                 name=scenario.name,
                 kind="historical",
-                loss_amount=loss,
-                loss_pct=loss / total_value,
-                value_after=total_value + loss,
+                loss_amount=loss if known else None,
+                loss_pct=loss / total_value if known else None,
+                value_after=total_value + loss if known else None,
                 detail=detail,
                 proxies_used=proxies_used,
             )
@@ -379,7 +398,7 @@ def run_parametric(
     results: list[StressResult] = []
     for scenario in scenarios:
         loss = 0.0
-        detail: dict[str, tuple[float, str]] = {}
+        detail: dict[str, tuple[float | None, str]] = {}
         gamma: Mapping[str, float] = {}
         factor_extra = 0.0
         found = sens.get(scenario.name)

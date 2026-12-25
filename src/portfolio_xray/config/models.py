@@ -173,6 +173,9 @@ class InstrumentConfig(_Model):
     cash_like: bool = False
     """Money-market instrument: no historical replay, beta zero, expected
     return capped at the risk-free rate."""
+    asset_class: Literal["equity", "bond", "commodity", "other"] | None = None
+    """What the fund invests in. Only equity funds are looked through; unset
+    means equity. Inferred from the fund facts when the instrument is."""
     currency_exposure: dict[str, Fraction] | None = None
     """Approximate currency weights (``USD``, ``EUR``, ``JPY``, ``GBP``,
     ``CHF``, ``CAD``, ``EM``, ``OTHER``); sum ≈ 1."""
@@ -403,6 +406,9 @@ class ThresholdsConfig(_Model):
 
 class StressConfig(_Model):
     market_proxy: str = d.STRESS_MARKET_PROXY
+    min_coverage: Fraction = d.STRESS_MIN_COVERAGE
+    """Share of the portfolio that must have data in a historical scenario;
+    below it the loss is reported as not available, not as a smaller one."""
     historical: list[HistoricalScenario] = [HistoricalScenario(**s) for s in d.STRESS_HISTORICAL]
     parametric: list[ParametricScenario] = []
     """Parametric scenarios reference instruments, so they have no default."""

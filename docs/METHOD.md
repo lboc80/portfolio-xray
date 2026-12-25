@@ -153,6 +153,12 @@ Each fund is expanded into its holdings, which are aggregated by company,
 country and sector. A fund whose holdings are missing is **never**
 redistributed over the other funds: it appears as an explicit "data not
 available" row and lowers the coverage figure, which the report states.
+Bond, commodity and other non-equity funds are not looked through at all, so
+"share of the equity" is about equity funds only. The asset class comes from the
+fund facts; for a fund you configure yourself, set `asset_class`.
+
+Two holdings are the same company when they share an ISIN or when their names,
+without legal form and share class, are equal.
 
 **Overlap** between two funds answers "how much of these two is the same
 thing, in euro". For every company held by both, the common part is the
@@ -162,9 +168,17 @@ readable as money: if fund A holds 1,000 EUR of a company and fund B holds 300
 EUR, 300 EUR is in common, not 650 or 1,300. It is also the area where the two
 circles intersect in the Venn diagram (circle area = amount invested). Only the
 itemised holdings count; residual rows ("other", cash) are not companies.
-Two companion figures are reported: the shared amount as a share of each fund,
-and the weight each fund has in companies the other also holds, whatever their
-size there.
+The shared amount is also given as a share of each fund.
+
+Those figures depend on how much you invest in each fund: a small factor fund
+next to a large world fund looks almost entirely contained in it, even when it
+weighs its companies very differently. The **overlap of the weights** answers
+the other question, "are these two the same fund?": it is the sum, company by
+company, of the smaller of the two weights *inside the funds*, so it does not
+change with the amounts (100 % = the same fund). The conclusions call two funds
+duplicates only on this figure (`thresholds.overlap_high`, 50 %); a small fund
+contained in a big one with different weights is reported as a tilt. When only
+part of a fund is itemised the figure is a lower bound.
 
 The portfolio-level summary counts a company as multiple when more than one
 fund holds it, and measures the "double" money as what exceeds the largest
@@ -174,7 +188,10 @@ single holding of that company.
 
 - **Historical replay** applies the returns of past episodes to today's
   weights; funds that did not exist then are covered by their proxy, and what
-  could not be covered is reported as such, not zeroed silently.
+  could not be covered is reported as such, not zeroed silently. When less than
+  90 % of the portfolio has data (`stress.min_coverage`) the scenario has no loss
+  figure (n/a) and stays out of the average; above that, the loss is that of the
+  covered part and is marked as underestimated.
 - **Parametric scenarios** apply a market shock, an optional factor shock
   (sensitivities from a 5-year weekly regression, the factor purged of the
   market), a rate shock on bonds through their modified duration (the price moves by

@@ -97,9 +97,14 @@ rules:
   underweight: underweight against the market.
   in_line: in line with the market.
   overlap_high: >-
-    Funds largely overlap: in the pair {pair}, {max} of the smaller fund is
-    already inside the other. {multi} of the equity part comes from more than
-    one fund: complexity that does not buy diversification.
+    Funds largely the same: in the pair {pair}, {max} of the holdings' weights
+    match. {multi} of the equity part comes from more than one fund: complexity
+    that does not buy diversification.
+  overlap_tilt: >-
+    Same companies, different weights: in the pair {pair}, {max} of the smaller
+    fund is already inside the other, but only {weight} of the holdings' weights
+    match. The smaller fund is not a duplicate: it raises the weight of some
+    companies more than it adds new ones.
   overlap_low: >-
     Maximum overlap between funds {max} ({pair}): the funds buy largely
     different things.
@@ -120,7 +125,7 @@ rules:
     historical: historical
     parametric: hypothetical
   mean_historical: "Average loss across the real historical scenarios: {pct}."
-  stress_incomplete: "Incomplete stress test: {items} (losses are underestimated)."
+  stress_incomplete: "Incomplete stress test: {items}. When too much data is missing the loss is n/a, otherwise it is underestimated."
   stress_missing: "{name} has no data for {share} of the funds"
   mc_projection: >-
     {years}-year projection (multivariate Monte Carlo): median CAGR {cagr};
@@ -150,7 +155,7 @@ rules:
 document:
   as_of: "Generated on {date}"
   value: "Portfolio: EUR {value}"
-  positions: "{funds} funds, {bonds} bonds"
+  positions: "{funds} funds, {bonds} individual bonds"
   left_out: "Not analysed: EUR {value} ({share} of the portfolio). The value above and every figure here are about the rest."
 
 common:
@@ -192,6 +197,7 @@ diagnostics:
   holdings_unavailable: "{ticker}: N/D: exact issuer file required in holdings/"
   holdings_source_failed: "{ticker}: {reason}"
   holdings_file_unreadable: "{ticker}: manual file {file} unusable ({error})"
+  lookthrough_not_equity: "{tickers}: not equity funds, so they are outside the look-through; the percentages of the equity are about the other funds."
   lookthrough_no_equity: "No equity fund to look through."
   lookthrough_low_coverage: "Holdings cover only {coverage:.0%} of the equity (minimum {minimum:.0%}): companies, countries and sectors would not be representative, so they are skipped."
 
@@ -336,6 +342,7 @@ sections:
     replay_title: Fund returns in the historical scenarios
     replay_note: n/a = the fund has no data in that window.
     uncovered: "{name}: no data for {share} of the funds ({tickers}): losses are underestimated."
+    uncovered_unknown: "{name}: no data for {share} of the funds ({tickers}): too little data to estimate the loss, which stays n/a."
     betas_title: Market betas used by the hypothetical scenarios
     beta: Beta
   monte_carlo:
@@ -427,10 +434,13 @@ sections:
     shared_eur: Shared (EUR)
     share_a: "% of 1st"
     share_b: "% of 2nd"
+    weight_overlap: Same weights
     common_companies: Common companies
     pairs_note: >-
       Shared = sum, company by company, of the smaller of the two amounts;
-      the shares are against the whole fund.
+      the shares are against the whole fund and depend on how much is invested
+      in each. Same weights = sum of the smaller of the two weights inside the
+      funds: it does not depend on the amounts (100% = the same fund).
   conclusions:
     title: Conclusions
     summary: automatic reading of the results by rules
