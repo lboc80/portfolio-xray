@@ -98,3 +98,26 @@ def test_every_rule_has_a_message_in_both_languages() -> None:
 @pytest.mark.parametrize("key", [r.key for r in RULES])
 def test_rule_keys_are_unique(key: str) -> None:
     assert [r.key for r in RULES].count(key) == 1
+
+
+@pytest.mark.parametrize(
+    ("contained", "weights", "expected"),
+    [
+        (0.97, 0.90, "overlap_high"),  # two world funds
+        (0.97, 0.27, "overlap_tilt"),  # a small factor fund next to a world fund
+        (0.30, 0.60, "overlap_high"),
+        (0.05, 0.02, "overlap_low"),
+    ],
+)
+def test_only_equal_weights_make_two_funds_duplicates(
+    contained: float, weights: float, expected: str
+) -> None:
+    m = Metrics(
+        overlap_max=contained,
+        overlap_max_pair="A/B",
+        overlap_max_pair_weight=weights,
+        overlap_weight_max=weights,
+        overlap_weight_max_pair="A/B",
+    )
+    fired = [k for k in evaluate(m, TH, EN).rule_keys() if k.startswith("overlap_")]
+    assert fired == [expected]

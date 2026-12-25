@@ -33,6 +33,7 @@ from portfolio_xray.report.model import (
     Section,
     table,
 )
+from portfolio_xray.risk.stress import by_loss
 
 if TYPE_CHECKING:
     from portfolio_xray.pipeline import LookthroughSection, PortfolioAnalysis
@@ -486,15 +487,17 @@ def stress(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     p = "sections.stress."
     s = a.stress
     blocks: list[Block] = []
+    unknown = {r.name for r in s.historical if r.loss_pct is None}
     for name, (tickers, share) in s.uncovered.items():
+        key = "uncovered_unknown" if name in unknown else "uncovered"
         blocks.append(
             Callout(
-                t(p + "uncovered", name=name, share=_pct(share, 0), tickers=", ".join(tickers)),
+                t(p + key, name=name, share=_pct(share, 0), tickers=", ".join(tickers)),
                 "warning",
             )
         )
 
-    results = sorted([*s.historical, *s.parametric], key=lambda r: r.loss_pct)
+    results = by_loss([*s.historical, *s.parametric])
     blocks.append(
         table(
             [
@@ -508,9 +511,9 @@ def stress(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
                 [
                     r.name,
                     t(f"rules.kind.{r.kind}"),
-                    _signed(r.loss_pct),
-                    f"{r.loss_amount:,.0f}",
-                    f"{r.value_after:,.0f}",
+                    _signed(r.loss_pct) or t("common.na"),
+                    _num(r.loss_amount, 0) or t("common.na"),
+                    _num(r.value_after, 0) or t("common.na"),
                 ]
                 for r in results
             ],
@@ -849,6 +852,7 @@ def _overlap_blocks(
                 _right(t(p + "shared_eur")),
                 _right(t(p + "share_a")),
                 _right(t(p + "share_b")),
+                _right(t(p + "weight_overlap")),
                 _right(t(p + "common_companies")),
             ],
             [
@@ -857,6 +861,7 @@ def _overlap_blocks(
                     _num(float(r["shared_eur"]), 0),
                     _pct(float(r["share_a"]), 0),
                     _pct(float(r["share_b"]), 0),
+                    _pct(float(r["weight_overlap"]), 0),
                     int(r["n_common"]),
                 ]
                 for r in pairs.to_dict("records")

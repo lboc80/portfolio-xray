@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import io
+import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pypdf import PdfReader
+from rich.console import Console
 
+from portfolio_xray import cli
 from portfolio_xray.config import AppConfig
 from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.report import sections
 from portfolio_xray.report.i18n import Translator
+from portfolio_xray.report.metrics import from_analysis
 from portfolio_xray.report.model import (
     Callout,
     Chart,
@@ -182,3 +188,37 @@ def test_the_first_section_opens_with_the_weight_of_funds_and_bonds(
     assert bl.blocks.index(split) < next(i for i, b in enumerate(bl.blocks) if isinstance(b, Table))
     assert f"come to EUR {total:,.0f}" in split.text
     assert f"EUR {fixed:,.0f} ({fixed / total:.1%})" in split.text
+
+
+@pytest.mark.parametrize(("language", "missing"), [("en", "n/a"), ("it", "n.d.")])
+def test_a_scenario_without_enough_data_is_not_a_zero(
+    analysis: Any,  # noqa: F811
+    example_config: AppConfig,
+    language: str,
+    missing: str,
+) -> None:
+    first, *others = analysis.stress.historical
+    unknown = replace(first, loss_amount=None, loss_pct=None, value_after=None)
+    stress = replace(
+        analysis.stress,
+        historical=[unknown, *others],
+        uncovered={first.name: (list(analysis.tickers), 1.0)},
+    )
+    changed = replace(analysis, stress=stress)
+
+    section = sections.stress(changed, example_config, Translator(language))
+    results = next(b for b in section.blocks if isinstance(b, Table))
+    assert results.rows[-1].cells[0] == first.name
+    assert list(results.rows[-1].cells[2:]) == [missing] * 3
+    assert any(isinstance(b, Callout) and missing in b.text for b in section.blocks)
+
+    metrics = from_analysis(changed, example_config)
+    known = [r.loss_pct for r in others]
+    assert metrics.mean_historical_pct == pytest.approx(sum(known) / len(known))
+    assert metrics.worst_name != first.name
+
+    out = io.StringIO()
+    cli._render(Console(file=out, width=200), changed)
+    assert "n/a" in out.getvalue()
+    exported = json.loads(json.dumps(cli._to_jsonable(changed)["stress"]))
+    assert exported[0]["loss_pct"] is None

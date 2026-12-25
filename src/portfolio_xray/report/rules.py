@@ -161,17 +161,35 @@ RULES: tuple[Rule, ...] = (
     Rule(
         "overlap_high",
         "issue",
-        lambda m, th: m.overlap_max is not None and m.overlap_max >= th.overlap_high,
+        lambda m, th: m.overlap_weight_max is not None and m.overlap_weight_max >= th.overlap_high,
+        lambda m, th, t: {
+            "pair": m.overlap_weight_max_pair or "?",
+            "max": _pct(m.overlap_weight_max),
+            "multi": _pct(m.overlap_multi_share),
+        },
+    ),
+    Rule(
+        "overlap_tilt",
+        "note",
+        lambda m, th: (
+            m.overlap_max is not None
+            and m.overlap_weight_max is not None
+            and m.overlap_weight_max < th.overlap_high <= m.overlap_max
+        ),
         lambda m, th, t: {
             "pair": m.overlap_max_pair or "?",
             "max": _pct(m.overlap_max),
-            "multi": _pct(m.overlap_multi_share),
+            "weight": _pct(m.overlap_max_pair_weight),
         },
     ),
     Rule(
         "overlap_low",
         "note",
-        lambda m, th: m.overlap_max is not None and m.overlap_max < th.overlap_high,
+        lambda m, th: (
+            m.overlap_max is not None
+            and m.overlap_weight_max is not None
+            and max(m.overlap_max, m.overlap_weight_max) < th.overlap_high
+        ),
         lambda m, th, t: {"max": _pct(m.overlap_max), "pair": m.overlap_max_pair or "?"},
     ),
     Rule(

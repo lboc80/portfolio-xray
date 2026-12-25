@@ -52,6 +52,7 @@ COVERAGE_COLUMNS = ("fund", "value", "source", "as_of", "count", "covered", "not
 COMPANY_COLUMNS = ("company", "country", "sector", "value", "funds")
 
 _CLASS_SUFFIX = re.compile(r"(?i)[\s,]+(class|cl\.?|series)\s+[a-z]\.?$")
+_ISIN = r"[A-Z]{2}[A-Z0-9]{9}[0-9]"
 
 
 @dataclass(frozen=True)
@@ -141,7 +142,31 @@ def build_lookthrough(funds: Sequence[FundInput]) -> tuple[pd.DataFrame, pd.Data
         f"__{name}" if residual else company_key(name)
         for name, residual in zip(rows["name"], rows["residual"], strict=True)
     ]
+    rows["key"] = _same_isin_same_key(rows)
     return rows[list(ROW_COLUMNS)], pd.DataFrame(coverage, columns=list(COVERAGE_COLUMNS))
+
+
+def _same_isin_same_key(rows: pd.DataFrame) -> pd.Series:
+    """The company keys, with those that share an ISIN made one.
+
+    Sources spell the same company differently ("GSK", "GlaxoSmithKline"): the
+    ISIN says it is the same. Names still join what ISINs cannot, such as two
+    share classes or a file with no ISINs. Of the joined keys the shortest is
+    kept (the first in alphabetical order on a tie).
+    """
+    valid = ~rows["residual"] & rows["isin"].astype(str).str.fullmatch(_ISIN)
+    parent: dict[str, str] = {}
+
+    def root(key: str) -> str:
+        while parent.get(key, key) != key:
+            key = parent[key]
+        return key
+
+    for _, keys in rows[valid].groupby("isin")["key"]:
+        roots = sorted({root(k) for k in keys.unique()}, key=lambda k: (len(k), k))
+        for other in roots[1:]:
+            parent[other] = roots[0]
+    return rows["key"].map(root)
 
 
 # ------------------------------------------------------------------- coverage

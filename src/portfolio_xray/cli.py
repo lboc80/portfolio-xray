@@ -33,6 +33,7 @@ from portfolio_xray.report.build import build_document, select_sections
 from portfolio_xray.report.i18n import translator_for
 from portfolio_xray.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
 from portfolio_xray.report.renderers.pdf import PdfRenderer
+from portfolio_xray.risk.stress import by_loss
 
 __all__ = ["main"]
 
@@ -401,8 +402,10 @@ def _render(console: Console, a: PortfolioAnalysis) -> None:
     stress.add_column("Type")
     stress.add_column("Loss", justify="right")
     stress.add_column("Value after", justify="right")
-    for r in sorted(a.stress.historical + a.stress.parametric, key=lambda r: r.loss_pct):
-        stress.add_row(r.name, r.kind, f"{r.loss_pct:+.1%}", f"{r.value_after:,.0f}")
+    for r in by_loss(a.stress.historical + a.stress.parametric):
+        loss = "n/a" if r.loss_pct is None else f"{r.loss_pct:+.1%}"
+        after = "n/a" if r.value_after is None else f"{r.value_after:,.0f}"
+        stress.add_row(r.name, r.kind, loss, after)
     console.print(stress)
 
     mc = Table(title="Monte Carlo (10 years, multivariate)")

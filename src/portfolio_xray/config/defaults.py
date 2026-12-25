@@ -109,6 +109,7 @@ T_BELOW_CAPITAL_PROB = 0.20
 
 # --- stress test
 STRESS_MARKET_PROXY = "ACWI"
+STRESS_MIN_COVERAGE = 0.90
 STRESS_HISTORICAL: tuple[dict[str, str | float], ...] = (
     {
         "name": "Global financial crisis 2008",

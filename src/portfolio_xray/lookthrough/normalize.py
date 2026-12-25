@@ -254,16 +254,23 @@ _COMPANY_SUFFIXES = frozenset(
     }
 )  # fmt: skip
 
+#: Different companies that would be left with the same name: the legal form stays.
+_DISTINCT = frozenset({"MERCK AND CO"})  # US; not Merck KGaA, Germany
+
 
 def company_key(name: object) -> str:
     """Aggregation key of a company: the same issuer under different names or
     share classes collapses ("ALPHABET INC CLASS A" and "Alphabet Inc. C" →
     ``ALPHABET``). Trailing legal-form/class words are dropped, never the
-    first word."""
+    first word, and with them the "and" of "& Co"."""
     text = re.sub(r"[^A-Z0-9 ]", " ", str(name).upper().replace("&", " AND "))
     words = [w for w in text.split() if w]
     while len(words) > 1 and words[-1] in _COMPANY_SUFFIXES:
+        if " ".join(words) in _DISTINCT:
+            break
         words.pop()
+        if len(words) > 1 and words[-1] == "AND":
+            words.pop()
     return " ".join(words)
 
 

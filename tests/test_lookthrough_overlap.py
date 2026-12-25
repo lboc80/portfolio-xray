@@ -23,6 +23,7 @@ from portfolio_xray.lookthrough.overlap import (
 from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
 from tests.test_lookthrough_aggregate import frame_of
 from tests.test_lookthrough_fetch import EQUITY_ETFS, lookup
+from tests.test_lookthrough_normalize import fixed_key
 
 
 @pytest.fixture(scope="module")
@@ -65,7 +66,7 @@ def test_values_per_fund_match_the_reference(rows: pd.DataFrame, reference: dict
     got = values_per_fund(rows)
     assert sorted(got) == sorted(ref)
     for fund, payload in ref.items():
-        assert got[fund].index.tolist() == payload["index"]
+        assert got[fund].index.tolist() == [fixed_key(k) for k in payload["index"]]
         assert got[fund].to_numpy() == pytest.approx(payload["values"], rel=1e-9)
 
 
@@ -137,3 +138,47 @@ def test_lens_area_inverts_centre_distance() -> None:
         d = centre_distance(r1, r2, area)
         assert abs(r1 - r2) <= d <= r1 + r2
         assert lens_area(d, r1, r2) == pytest.approx(area, rel=1e-9)
+
+
+def _rows(*holdings: tuple[str, str, float, bool]) -> pd.DataFrame:
+    return pd.DataFrame(holdings, columns=["fund", "key", "value_eur", "residual"])
+
+
+def _pair(rows: pd.DataFrame) -> pd.Series:
+    return pairwise_overlap(rows)[0].iloc[0]
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.1, 25.0])
+def test_the_overlap_of_the_weights_ignores_the_amounts(scale: float) -> None:
+    pair = _pair(
+        _rows(
+            ("BIG", "X", 800.0, False),
+            ("BIG", "Y", 200.0, False),
+            ("SMALL", "X", 20.0 * scale, False),
+            ("SMALL", "Y", 80.0 * scale, False),
+        )
+    )
+    assert pair["weight_overlap"] == pytest.approx(0.2 + 0.2)
+
+
+def test_the_same_fund_twice_has_the_same_weights() -> None:
+    pair = _pair(
+        _rows(
+            ("A", "X", 60.0, False),
+            ("A", "Y", 40.0, False),
+            ("B", "X", 6.0, False),
+            ("B", "Y", 4.0, False),
+        )
+    )
+    assert pair["weight_overlap"] == pytest.approx(1.0)
+
+
+def test_partial_data_is_not_extrapolated() -> None:
+    pair = _pair(
+        _rows(
+            ("A", "X", 100.0, False),
+            ("B", "X", 50.0, False),
+            ("B", "__other", 50.0, True),
+        )
+    )
+    assert pair["weight_overlap"] == pytest.approx(0.5)

@@ -4,6 +4,11 @@ For every company held by both funds the common part is the smaller of the two
 amounts invested; summed over all companies it is the amount that two funds
 share, and also the intersection area of their circles in the Venn diagram.
 Only the itemised part of each fund counts (residual rows are not companies).
+
+That amount depends on how much is invested in each fund: a small fund next to a
+big one on the same market looks contained in it whatever its weights are. The
+``weight_overlap`` does not: it is the sum, company by company, of the smaller
+of the two *weights inside the funds* (1 = the same fund, 0 = nothing in common).
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ PAIR_COLUMNS = (
     "share_a",
     "share_b",
     "share_min",
+    "weight_overlap",
     "n_common",
     "name_share_a",
     "name_share_b",
@@ -49,6 +55,9 @@ def pairwise_overlap(
     shared share of the smaller fund (decreasing). Also returns the per-fund
     values it was computed from."""
     per_fund = values_per_fund(rows)
+    # weights are against the whole fund, residual rows included: with partial
+    # data the overlap of the weights is a lower bound, not an extrapolation
+    whole = rows.groupby("fund")["value_eur"].sum()
     funds = sorted(per_fund, key=lambda f: -float(per_fund[f].sum()))
     records: list[dict[str, object]] = []
     for i, a in enumerate(funds):
@@ -59,6 +68,8 @@ def pairwise_overlap(
                 continue
             shared = float(np.minimum(va[common].to_numpy(), vb[common].to_numpy()).sum())
             tot_a, tot_b = float(va.sum()), float(vb.sum())
+            weights_a = va[common].to_numpy() / float(whole[a])
+            weights_b = vb[common].to_numpy() / float(whole[b])
             records.append(
                 {
                     "fund_a": a,
@@ -69,6 +80,7 @@ def pairwise_overlap(
                     "share_a": shared / tot_a,
                     "share_b": shared / tot_b,
                     "share_min": shared / min(tot_a, tot_b),
+                    "weight_overlap": float(np.minimum(weights_a, weights_b).sum()),
                     "n_common": len(common),
                     # "by name" share: weight held in companies the other fund
                     # also holds, regardless of how much they weigh there

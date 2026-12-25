@@ -90,6 +90,10 @@ class Metrics:
     overlap_double_eur: float | None = None
     overlap_max: float | None = None
     overlap_max_pair: str | None = None
+    overlap_max_pair_weight: float | None = None
+    """Overlap of the weights in the pair with the largest shared amount."""
+    overlap_weight_max: float | None = None
+    overlap_weight_max_pair: str | None = None
     # --- frontier
     current_return: float | None = None
     current_vol: float | None = None
@@ -135,18 +139,21 @@ def from_analysis(analysis: PortfolioAnalysis, config: AppConfig) -> Metrics:
         }
 
     stress = analysis.stress
-    results = [*stress.historical, *stress.parametric]
-    if results:
-        worst = min(results, key=lambda r: r.loss_pct)
+    # scenarios with too little data have no loss: they are neither the worst nor a zero
+    losses = [(r, r.loss_pct) for r in stress.historical if r.loss_pct is not None]
+    historical = [pct for _, pct in losses]
+    losses += [(r, r.loss_pct) for r in stress.parametric if r.loss_pct is not None]
+    if losses:
+        worst, worst_pct = min(losses, key=lambda pair: pair[1])
         fields |= {
             "worst_name": worst.name,
             "worst_kind": worst.kind,
-            "worst_pct": worst.loss_pct,
+            "worst_pct": worst_pct,
             "worst_eur": worst.loss_amount,
-            "mean_pct": float(np.mean([r.loss_pct for r in results])),
+            "mean_pct": float(np.mean([pct for _, pct in losses])),
         }
-    if stress.historical:
-        fields["mean_historical_pct"] = float(np.mean([r.loss_pct for r in stress.historical]))
+    if historical:
+        fields["mean_historical_pct"] = float(np.mean(historical))
     fields["stress_uncovered"] = {name: share for name, (_, share) in stress.uncovered.items()}
 
     decomposition = analysis.risk_decomposition
@@ -198,10 +205,17 @@ def from_analysis(analysis: PortfolioAnalysis, config: AppConfig) -> Metrics:
                 "overlap_double_eur": lookthrough.overlap.double_eur,
             }
         if len(lookthrough.pairs):
-            first = lookthrough.pairs.iloc[0]
+            pairs = lookthrough.pairs
+            first = pairs.iloc[0]
+            closest = pairs.iloc[int(pairs["weight_overlap"].argmax())]
             fields |= {
                 "overlap_max": float(first["share_min"]),
                 "overlap_max_pair": f"{_bare(first['fund_a'])}/{_bare(first['fund_b'])}",
+                "overlap_max_pair_weight": float(first["weight_overlap"]),
+                "overlap_weight_max": float(closest["weight_overlap"]),
+                "overlap_weight_max_pair": (
+                    f"{_bare(closest['fund_a'])}/{_bare(closest['fund_b'])}"
+                ),
             }
 
     frontier = analysis.frontier
