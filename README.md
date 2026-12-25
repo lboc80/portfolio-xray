@@ -45,8 +45,14 @@ Python 3.12 or later.
 ```bash
 pip install portfolio-xray            # the command line
 pip install "portfolio-xray[web]"     # also the local web page
-pip install "portfolio-xray[excel]"   # also holdings files in Excel format
+pip install "portfolio-xray[excel]"   # also the fund holdings published in Excel
 ```
+
+The `excel` extra reads the holdings of the funds whose issuer publishes them as an Excel file:
+the Xtrackers and SPDR sources of the configuration, and any `.xlsx` or `.xls` file you put in
+`holdings/` (the `holdings_dir` folder). Without it those files cannot be opened: the fund falls
+back to the next source in its list, or is left out of the look-through with a warning. The Docker
+image already includes it.
 
 From a clone of the [repository](https://github.com/lboc80/portfolio-xray):
 `pip install .`
