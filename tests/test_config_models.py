@@ -12,6 +12,7 @@ from portfolio_xray.config.models import (
     FrontierScenario,
     InstrumentConfig,
     ModelConfig,
+    MonteCarloConfig,
     StaticSource,
     ViewConfig,
     parse_fraction,
@@ -24,6 +25,21 @@ def test_parse_fraction() -> None:
     assert parse_fraction(4) == pytest.approx(0.04)
     assert parse_fraction(0.04) == pytest.approx(0.04)
     assert parse_fraction(1.0) == 1.0
+    assert parse_fraction(-5) == pytest.approx(-0.05)
+    assert parse_fraction(-0.05) == pytest.approx(-0.05)
+    assert parse_fraction("-5%") == pytest.approx(-0.05)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: ModelConfig(mv_cost_horizon_years=0),
+        lambda: MonteCarloConfig(steps_per_year=0),
+    ],
+)
+def test_divisors_must_be_positive(build: Any) -> None:
+    with pytest.raises(ValidationError):
+        build()
 
 
 def test_model_defaults_match_the_legacy_model_config(reference: dict[str, Any]) -> None:
@@ -213,3 +229,31 @@ def test_app_config_lookups() -> None:
         AppConfig(instruments={"bad": InstrumentConfig()})
     with pytest.raises(ValidationError):
         AppConfig(unexpected=1)  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("freq", [1, 2, 3, 4, 6, 12])
+def test_coupon_frequencies_that_divide_the_year(freq: int) -> None:
+    bond = BondConfig(
+        isin="IT0005413171",
+        name="BTP",
+        kind="fixed_coupon",
+        nominal=1000,
+        maturity=date(2030, 12, 1),
+        coupon_pct=1.65,
+        coupon_freq=freq,
+    )
+    assert bond.effective_coupon_freq == freq
+
+
+@pytest.mark.parametrize("freq", [5, 7, 8, 9, 10, 11])
+def test_coupon_frequencies_that_do_not_divide_the_year_are_refused(freq: int) -> None:
+    with pytest.raises(ValidationError, match="must divide 12"):
+        BondConfig(
+            isin="IT0005413171",
+            name="BTP",
+            kind="fixed_coupon",
+            nominal=1000,
+            maturity=date(2030, 12, 1),
+            coupon_pct=1.65,
+            coupon_freq=freq,
+        )

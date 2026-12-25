@@ -158,3 +158,12 @@ def test_holdings_writes_the_look_through_csv(
     (path,) = (tmp_path / "csv").glob("holdings_lookthrough_*.csv")
     header = path.read_text(encoding="utf-8").splitlines()[0]
     assert "Company" in header and "Weight_pct_portfolio" in header
+
+
+def test_analyze_rejects_a_malformed_as_of_date(examples_dir: Path) -> None:
+    result = CliRunner().invoke(
+        main, ["analyze", str(examples_dir / "example_portfolio.csv"), "--as-of", "25/12/2026"]
+    )
+    assert result.exit_code == 2
+    assert "YYYY-MM-DD" in result.output
+    assert "Traceback" not in result.output

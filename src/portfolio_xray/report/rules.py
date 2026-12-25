@@ -9,6 +9,7 @@ that fails never blocks the others.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
@@ -16,6 +17,8 @@ from typing import Literal
 from portfolio_xray.config.models import ThresholdsConfig
 from portfolio_xray.report.i18n import Translator
 from portfolio_xray.report.metrics import Metrics
+
+_log = logging.getLogger(__name__)
 
 __all__ = ["RULES", "Finding", "Findings", "Rule", "evaluate"]
 
@@ -331,6 +334,7 @@ def evaluate(metrics: Metrics, thresholds: ThresholdsConfig, t: Translator) -> F
                 continue
             text = t(f"rules.{rule.key}", **rule.params(metrics, thresholds, t))
         except Exception:  # a rule that fails must not block the others
+            _log.warning("report rule %s failed", rule.key, exc_info=True)
             continue
         buckets[rule.severity].append(Finding(rule.key, rule.severity, text))
     if metrics.approximate:

@@ -123,7 +123,9 @@ def estimate_parameters(
     sig_asset: dict[str, float] = {}
     months_of: dict[str, int] = {}
     for t in tickers:
-        r = monthly_panel[t].dropna().pct_change().dropna()
+        # Returns on the full monthly index: a month missing in the middle
+        # leaves a gap instead of turning a two-month change into a monthly one.
+        r = monthly_panel[t].pct_change(fill_method=None).dropna()
         months = months_of[t] = len(r)
         sig_a = float(r.std(ddof=1) * np.sqrt(12))
         if cash_like_yields and t in cash_like_yields:
@@ -381,8 +383,8 @@ def simulate_bootstrap(
         base = np.asarray(market_returns, dtype=float)
         mu_b = base.mean()
         sig_b = base.std(ddof=1)
-        mu_t_m = (1 + mu_target) ** (1 / 12) - 1
-        sig_t_m = sigma_target / np.sqrt(12)
+        mu_t_m = (1 + mu_target) ** (1 / steps_per_year) - 1
+        sig_t_m = sigma_target / np.sqrt(steps_per_year)
         base = (base - mu_b) / sig_b * sig_t_m + mu_t_m
     else:
         base = np.asarray(portfolio_returns, dtype=float)
@@ -452,8 +454,8 @@ def simulate_multivariate(
     n_asset = len(params.asset_order)
     initial_weights = params.weights / params.weights.sum()
 
-    mu_m = (1 + params.mu_annual) ** (1 / 12) - 1
-    cov_m = params.cov_annual / 12.0
+    mu_m = (1 + params.mu_annual) ** (1 / steps_per_year) - 1
+    cov_m = params.cov_annual / steps_per_year
     try:
         chol = np.linalg.cholesky(cov_m)
     except np.linalg.LinAlgError:

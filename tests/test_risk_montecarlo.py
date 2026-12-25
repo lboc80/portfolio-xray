@@ -429,3 +429,24 @@ def test_funds_with_enough_shared_months_are_left_as_they_are() -> None:
     np.testing.assert_allclose(
         params.cov_annual / np.outer(sig, sig), returns.corr().to_numpy(), atol=1e-12
     )
+
+
+def test_a_month_missing_mid_series_is_not_read_as_one_monthly_return() -> None:
+    months = pd.date_range("2015-01-31", periods=60, freq="ME")
+    steady = pd.Series(100 * 1.01 ** np.arange(60), index=months)
+    steady.iloc[30] = np.nan  # one month without a price
+    noisy = pd.Series(
+        100 * np.cumprod(1 + np.random.default_rng(0).normal(0.005, 0.03, 60)), index=months
+    )
+    params = estimate_parameters(
+        pd.DataFrame({"A": steady, "B": noisy}),
+        {"A": 0.5, "B": 0.5},
+        min_months=12,
+        mu_cap=10.0,
+        mu_floor=-1.0,
+        mu_default=0.05,
+        mu_discount=1.0,
+    )
+    mu, sigma = params.per_asset["A"]
+    assert mu == pytest.approx(1.01**12 - 1)  # no 2-month change counted as one month
+    assert sigma == pytest.approx(0.0, abs=1e-12)

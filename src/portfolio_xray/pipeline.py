@@ -424,7 +424,8 @@ def run_analysis(
 
     stage("Black-Litterman optimisation")
     last_prices = {
-        isin: _last_close(fetcher, ticker_by_isin.get(isin, "")) for isin in fund_values_isin
+        isin: _last_close(fetcher, ticker_by_isin.get(isin, ""), to_eur)
+        for isin in fund_values_isin
     }
     price_sources = {
         isin: fetcher.price_source_by_ticker.get(t, "")
@@ -432,7 +433,7 @@ def run_analysis(
     }
     mtm_isin = mark_to_market(portfolio, last_prices, diagnostics, price_sources)
     current_values = {ticker_by_isin[isin]: v for isin, v in mtm_isin.items()}
-    views = _resolve_views(config, ticker_by_isin)
+    views = _resolve_views(config, ticker_by_isin, diagnostics)
     bl_cfg = model.black_litterman
     benchmark_ticker = _benchmark_ticker(config, bl_cfg.benchmark, ticker_by_isin)
     bl = black_litterman.optimise(
@@ -1066,14 +1067,33 @@ def _last_close(
     """The last close of ``ticker``, converted to euro when ``to_eur`` is given."""
     if not ticker:
         return None
-    series = fetcher.get(ticker, period="max", interval="1d")
+    series = _daily_in_eur(fetcher, ticker, "max", to_eur)
     if series is None or len(series) == 0:
-        series = fetcher.get(ticker, period="5d", interval="1d")
+        series = _daily_in_eur(fetcher, ticker, "5d", to_eur)
     if series is None or len(series) == 0:
         return None
-    if to_eur is not None:
-        series = to_eur(series, ticker, "1d")
     return float(series.iloc[-1])
+
+
+def _daily_in_eur(
+    fetcher: SeriesFetcher,
+    ticker: str,
+    period: Period,
+    to_eur: Callable[[pd.Series, str, Interval], pd.Series] | None,
+) -> pd.Series | None:
+    """Daily closes of ``ticker``, in euro when ``to_eur`` is given.
+
+    A justETF series is already in euro: ``to_eur`` goes by the ticker's
+    suffix, so it would convert one served by ISIN for a suffix-less ticker
+    a second time.
+    """
+    found = fetcher.fetch(ticker, period=period, interval="1d")
+    if found is None:
+        return None
+    series = found.series.copy()
+    if to_eur is None or found.source == "justetf" or len(series) == 0:
+        return series
+    return to_eur(series, ticker, "1d")
 
 
 def _reconcile_bonds(
@@ -1106,7 +1126,9 @@ def _reconcile_bonds(
     return out
 
 
-def _resolve_views(config: AppConfig, ticker_by_isin: dict[str, str]) -> list[ResolvedView]:
+def _resolve_views(
+    config: AppConfig, ticker_by_isin: dict[str, str], diagnostics: Diagnostics
+) -> list[ResolvedView]:
     views: list[ResolvedView] = []
     for v in config.views:
         asset_isin = config.resolve_key(v.asset)
@@ -1122,6 +1144,15 @@ def _resolve_views(config: AppConfig, ticker_by_isin: dict[str, str]) -> list[Re
             continue
         bench_isin = config.resolve_key(v.benchmark)
         if bench_isin is None or bench_isin not in ticker_by_isin:
+            continue
+        if bench_isin == asset_isin:
+            # Long and short on one fund would read as a negative absolute view.
+            diagnostics.warn(
+                "bl_view_same_benchmark",
+                f"View on {v.asset} ignored: its benchmark {v.benchmark} is the same fund",
+                asset=v.asset,
+                benchmark=v.benchmark,
+            )
             continue
         views.append(
             ResolvedView(
@@ -1194,7 +1225,7 @@ def _stress_candidates(
     fallback: str | None,
 ) -> list[tuple[str, pd.Series | None]]:
     candidates: list[tuple[str, pd.Series | None]] = [
-        ("direct", fetcher.get(ticker, period="max", interval="1d"))
+        ("direct", _daily_in_eur(fetcher, ticker, "max", to_eur))
     ]
     for name in (proxy, fallback):
         if not name:

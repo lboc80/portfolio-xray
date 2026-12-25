@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 from portfolio_xray.report.i18n import Translator
@@ -162,6 +163,7 @@ class MarkdownRenderer(Renderer):
             self._body += _data_table(found.data, self.t)
         if self.options.png:
             self._body += ["", self._image(figure, block)]
+        plt.close(figure)
         if block.caption:
             self._body += ["", f"*{one_line(block.caption)}*"]
 
