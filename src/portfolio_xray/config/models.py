@@ -238,6 +238,13 @@ class BondConfig(_Model):
             return self.coupon_freq
         return 4 if self.step_up else 2
 
+    @field_validator("coupon_freq")
+    @classmethod
+    def _whole_months_between_coupons(cls, v: int | None) -> int | None:
+        if v is not None and 12 % v != 0:
+            raise ValueError("coupon_freq must divide 12: 1, 2, 3, 4, 6 or 12 coupons a year")
+        return v
+
     @model_validator(mode="after")
     def _kind_consistency(self) -> BondConfig:
         if self.kind == "step_up" and not self.step_up:

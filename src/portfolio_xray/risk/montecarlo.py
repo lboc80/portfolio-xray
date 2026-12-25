@@ -123,7 +123,9 @@ def estimate_parameters(
     sig_asset: dict[str, float] = {}
     months_of: dict[str, int] = {}
     for t in tickers:
-        r = monthly_panel[t].dropna().pct_change().dropna()
+        # Returns on the full monthly index: a month missing in the middle
+        # leaves a gap instead of turning a two-month change into a monthly one.
+        r = monthly_panel[t].pct_change(fill_method=None).dropna()
         months = months_of[t] = len(r)
         sig_a = float(r.std(ddof=1) * np.sqrt(12))
         if cash_like_yields and t in cash_like_yields:

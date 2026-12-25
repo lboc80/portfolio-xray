@@ -433,7 +433,7 @@ def run_analysis(
     }
     mtm_isin = mark_to_market(portfolio, last_prices, diagnostics, price_sources)
     current_values = {ticker_by_isin[isin]: v for isin, v in mtm_isin.items()}
-    views = _resolve_views(config, ticker_by_isin)
+    views = _resolve_views(config, ticker_by_isin, diagnostics)
     bl_cfg = model.black_litterman
     benchmark_ticker = _benchmark_ticker(config, bl_cfg.benchmark, ticker_by_isin)
     bl = black_litterman.optimise(
@@ -1126,7 +1126,9 @@ def _reconcile_bonds(
     return out
 
 
-def _resolve_views(config: AppConfig, ticker_by_isin: dict[str, str]) -> list[ResolvedView]:
+def _resolve_views(
+    config: AppConfig, ticker_by_isin: dict[str, str], diagnostics: Diagnostics
+) -> list[ResolvedView]:
     views: list[ResolvedView] = []
     for v in config.views:
         asset_isin = config.resolve_key(v.asset)
@@ -1142,6 +1144,15 @@ def _resolve_views(config: AppConfig, ticker_by_isin: dict[str, str]) -> list[Re
             continue
         bench_isin = config.resolve_key(v.benchmark)
         if bench_isin is None or bench_isin not in ticker_by_isin:
+            continue
+        if bench_isin == asset_isin:
+            # Long and short on one fund would read as a negative absolute view.
+            diagnostics.warn(
+                "bl_view_same_benchmark",
+                f"View on {v.asset} ignored: its benchmark {v.benchmark} is the same fund",
+                asset=v.asset,
+                benchmark=v.benchmark,
+            )
             continue
         views.append(
             ResolvedView(

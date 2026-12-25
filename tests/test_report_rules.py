@@ -10,9 +10,10 @@ import pytest
 
 from portfolio_xray.config import AppConfig
 from portfolio_xray.config.models import ThresholdsConfig
+from portfolio_xray.report import rules as rules_module
 from portfolio_xray.report.i18n import Translator
 from portfolio_xray.report.metrics import Metrics, from_analysis
-from portfolio_xray.report.rules import RULES, evaluate
+from portfolio_xray.report.rules import RULES, Rule, evaluate
 from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
 
 TH = ThresholdsConfig()
@@ -86,6 +87,20 @@ def test_a_rule_that_fails_does_not_block_the_others() -> None:
     # enb set but n_assets missing: that rule is skipped, the rest still run
     m = Metrics(enb=2.0, n_assets=None, usd_share=0.9)
     assert "usd_high" in evaluate(m, TH, EN).rule_keys()
+
+
+def test_a_rule_that_fails_is_logged(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(m: Metrics, th: ThresholdsConfig) -> bool:
+        raise ZeroDivisionError
+
+    failing = Rule("broken", "issue", broken, lambda m, th, t: {})
+    monkeypatch.setattr(rules_module, "RULES", (failing, *RULES))
+    with caplog.at_level("WARNING", logger="portfolio_xray.report.rules"):
+        findings = evaluate(Metrics(usd_share=0.9), TH, EN)
+    assert "usd_high" in findings.rule_keys()
+    assert any("failed" in r.getMessage() and r.exc_info for r in caplog.records)
 
 
 def test_every_rule_has_a_message_in_both_languages() -> None:

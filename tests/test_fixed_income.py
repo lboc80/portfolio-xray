@@ -238,3 +238,30 @@ def test_settlement_date_skips_weekends_and_target_holidays() -> None:
     assert settlement_date(date(2025, 4, 17)) == date(2025, 4, 23)
     # 24 Dec 2025 (Wed): 25 and 26 are closed -> Tue 30.
     assert settlement_date(date(2025, 12, 24)) == date(2025, 12, 30)
+
+
+@pytest.mark.parametrize(
+    ("price", "days"),
+    [
+        (50.0, 91),  # about +1500 %/year: far above the usual bracket
+        (90.0, 365),  # inside it
+        (100.0, 365),  # zero
+        (100.0, 91),
+        (110.0, 365),  # negative
+        (300.0, 91),  # below -50 %
+    ],
+)
+def test_ytm_is_found_outside_the_usual_bracket(price: float, days: int) -> None:
+    from portfolio_xray.fixed_income.ytm import solve_ytm
+
+    as_of = date(2026, 1, 1)
+    maturity = date.fromordinal(as_of.toordinal() + days)
+    expected = (100.0 / price) ** (365.25 / days) - 1  # the exact zero-coupon yield
+    assert solve_ytm(price, [(maturity, 100.0)], as_of) == pytest.approx(expected, rel=1e-9)
+
+
+def test_ytm_without_a_root_is_an_error() -> None:
+    from portfolio_xray.fixed_income.ytm import solve_ytm
+
+    with pytest.raises(ValueError, match="no yield"):
+        solve_ytm(0.0, [(date(2027, 1, 1), 100.0)], date(2026, 1, 1))
