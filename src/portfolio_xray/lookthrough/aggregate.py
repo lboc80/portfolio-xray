@@ -173,18 +173,34 @@ def coverage_summary(coverage: pd.DataFrame) -> CoverageSummary:
 
 
 # ----------------------------------------------------------------- aggregates
-def _company_name(names: pd.Series) -> str:
-    """The most frequent spelling without share class, the shortest on a tie."""
-    cleaned = names.str.replace(_CLASS_SUFFIX, "", regex=True).str.strip()
-    counts = cleaned.value_counts()
-    top = counts[counts == counts.max()].index
-    name = str(min(top, key=len))
-    return name.title() if name.isupper() else name
+def _company_names(keys: pd.Series, names: pd.Series) -> pd.Series:
+    """Per key, the most frequent spelling without share class; on a tie the
+    shortest, then the one met first. An all-capitals name is title-cased."""
+    cleaned = names.astype(str).str.replace(_CLASS_SUFFIX, "", regex=True).str.strip()
+    pairs = pd.DataFrame({"key": keys.to_numpy(), "name": cleaned.to_numpy()})
+    pairs["order"] = range(len(pairs))
+    spellings = pairs.groupby(["key", "name"], sort=False).agg(
+        count=("order", "size"), first=("order", "min")
+    )
+    spellings = spellings.reset_index()
+    spellings["length"] = spellings["name"].str.len()
+    best = spellings.sort_values(
+        ["key", "count", "length", "first"], ascending=[True, False, True, True]
+    ).drop_duplicates("key")
+    chosen = best.set_index("key")["name"]
+    return chosen.where(~chosen.str.isupper(), chosen.str.title())
 
 
-def _mode(values: pd.Series) -> str:
-    values = values[(values != "") & (values != UNKNOWN)]
-    return str(values.mode().iloc[0]) if len(values) else UNKNOWN
+def _modes(keys: pd.Series, values: pd.Series) -> pd.Series:
+    """Per key, the most frequent known value (the first in sort order on a
+    tie), or :data:`UNKNOWN` when there is none."""
+    pairs = pd.DataFrame({"key": keys.to_numpy(), "value": values.astype(str).to_numpy()})
+    pairs = pairs[(pairs["value"] != "") & (pairs["value"] != UNKNOWN)]
+    counts = pairs.groupby(["key", "value"]).size().rename("count").reset_index()
+    best = counts.sort_values(
+        ["key", "count", "value"], ascending=[True, False, True]
+    ).drop_duplicates("key")
+    return best.set_index("key")["value"]
 
 
 def by_company(rows: pd.DataFrame) -> pd.DataFrame:
@@ -193,17 +209,30 @@ def by_company(rows: pd.DataFrame) -> pd.DataFrame:
     Columns :data:`COMPANY_COLUMNS`: display name, most frequent country and
     sector, total value (EUR) and the funds that hold it (bare tickers,
     sorted, comma-separated).
+
+    Every column is computed over the whole frame at once: a per-company
+    Python function would be called thousands of times.
     """
     detail = rows[~rows["residual"]]
     if detail.empty:
         return pd.DataFrame(columns=list(COMPANY_COLUMNS))
-    grouped = detail.groupby("key").agg(
-        company=("name", _company_name),
-        country=("country", _mode),
-        sector=("sector", _mode),
-        value=("value_eur", "sum"),
-        funds=("fund", lambda x: ", ".join(sorted({_bare(f) for f in x}))),
+    keys = detail["key"]
+    value = detail.groupby("key")["value_eur"].sum()
+    held = pd.DataFrame(
+        {"key": keys.to_numpy(), "fund": detail["fund"].astype(str).map(_bare).to_numpy()}
+    ).drop_duplicates()
+    funds = held.sort_values(["key", "fund"]).groupby("key")["fund"].agg(", ".join)
+    grouped = pd.DataFrame(
+        {
+            "company": _company_names(keys, detail["name"]),
+            "country": _modes(keys, detail["country"]),
+            "sector": _modes(keys, detail["sector"]),
+            "value": value,
+            "funds": funds,
+        },
+        index=value.index,
     )
+    grouped[["country", "sector"]] = grouped[["country", "sector"]].fillna(UNKNOWN)
     out = grouped.reset_index(drop=True)
     return out.sort_values("value", ascending=False, kind="stable").reset_index(drop=True)
 
