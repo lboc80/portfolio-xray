@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import time
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -65,6 +68,57 @@ def test_ecb_unavailable(scenario: ReferenceScenario) -> None:
         provider = EcbFxProvider()
         assert provider.fetch("EURUSD", "max", "1d") is None
         assert provider.diagnostics.has("ecb_unavailable")
+
+
+def test_ecb_started_in_the_background_gives_the_same_series(
+    scenario: ReferenceScenario,
+) -> None:
+    http = FakeHttp()
+    ecb_route(http, scenario.fx, available=False)
+    with activate(None, http):
+        provider = EcbFxProvider()
+        provider.start()
+        provider.start()  # a second start does nothing
+        assert provider.daily() is None
+    # the warning is emitted once, by the thread that asked for the series
+    assert provider.diagnostics.codes() == ["ecb_unavailable"]
+    with activate(None, scenario.http):
+        provider = EcbFxProvider()
+        provider.start()
+        daily = provider.daily()
+    assert daily is not None
+    np.testing.assert_allclose(daily.to_numpy(), scenario.fx.round(4).to_numpy())
+
+
+def test_ecb_series_is_reused_from_the_cache_file(
+    scenario: ReferenceScenario, tmp_path: Path
+) -> None:
+    cache = tmp_path / "eurusd.csv"
+    with activate(None, scenario.http):
+        first = EcbFxProvider(cache_file=cache).daily()
+    assert first is not None and cache.is_file()
+    down = FakeHttp()
+    ecb_route(down, scenario.fx, available=False)
+    with activate(None, down):
+        provider = EcbFxProvider(cache_file=cache)
+        again = provider.daily()
+    assert again is not None and provider.diagnostics.codes() == []
+    pd.testing.assert_series_equal(again, first)
+
+
+def test_ecb_stale_or_damaged_cache_is_ignored(scenario: ReferenceScenario, tmp_path: Path) -> None:
+    cache = tmp_path / "eurusd.csv"
+    cache.write_text("date,value\n2000-01-03,1.0\n")  # too short to be used
+    with activate(None, scenario.http):
+        assert EcbFxProvider(cache_file=cache).daily() is not None
+    hours_ago = time.time() - 13 * 3600
+    os.utime(cache, (hours_ago, hours_ago))
+    down = FakeHttp()
+    ecb_route(down, scenario.fx, available=False)
+    with activate(None, down):
+        provider = EcbFxProvider(cache_file=cache)
+        assert provider.daily() is None  # stale: the ECB was asked, and is down
+    assert provider.diagnostics.codes() == ["ecb_unavailable"]
 
 
 # --------------------------------------------------------------- eurusd()

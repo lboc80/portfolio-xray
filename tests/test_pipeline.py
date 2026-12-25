@@ -256,15 +256,16 @@ def unvalued(examples_dir: Path, **changes: Any) -> Any:
 
 
 def test_positions_without_a_value_are_valued_from_the_market(
-    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path, tmp_path: Path
 ) -> None:
     from portfolio_xray.diagnostics import Diagnostics
     from portfolio_xray.pipeline import _value_from_market
 
+    config = with_holdings_dir(example_config, tmp_path)
     diagnostics = Diagnostics()
     with activate(scenario.yahoo, scenario.http):
-        valued = _value_from_market(unvalued(examples_dir), example_config, diagnostics)
-    funds = [p for p in valued.positions if p.isin in example_config.instruments]
+        valued = _value_from_market(unvalued(examples_dir), config, diagnostics)
+    funds = [p for p in valued.positions if p.isin in config.instruments]
     assert funds
     for p in funds:
         assert p.price is not None and p.price > 0
@@ -276,14 +277,15 @@ def test_positions_without_a_value_are_valued_from_the_market(
 
 
 def test_a_bond_without_a_value_is_valued_at_cost(
-    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path, tmp_path: Path
 ) -> None:
     from portfolio_xray.diagnostics import Diagnostics
     from portfolio_xray.pipeline import _value_from_market
 
+    config = with_holdings_dir(example_config, tmp_path)
     diagnostics = Diagnostics()
     with activate(scenario.yahoo, scenario.http):
-        valued = _value_from_market(unvalued(examples_dir), example_config, diagnostics)
+        valued = _value_from_market(unvalued(examples_dir), config, diagnostics)
     bond = valued.get("IT0005547408")
     assert bond is not None and bond.average_cost is not None
     assert bond.value == pytest.approx(bond.quantity * bond.average_cost / 100, abs=0.01)
@@ -291,7 +293,7 @@ def test_a_bond_without_a_value_is_valued_at_cost(
 
 
 def test_a_fund_with_no_market_price_is_valued_at_cost(
-    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
+    scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path, tmp_path: Path
 ) -> None:
     from portfolio_xray.diagnostics import Diagnostics
     from portfolio_xray.pipeline import _value_from_market
@@ -300,7 +302,9 @@ def test_a_fund_with_no_market_price_is_valued_at_cost(
     instruments["IE00B4L5Y983"] = instruments["IE00B4L5Y983"].model_copy(
         update={"ticker": "NOPRICE.XX", "ticker_alternatives": []}
     )
-    config = example_config.model_copy(update={"instruments": instruments})
+    config = with_holdings_dir(example_config, tmp_path).model_copy(
+        update={"instruments": instruments}
+    )
     diagnostics = Diagnostics()
     with activate(scenario.yahoo, scenario.http):
         valued = _value_from_market(unvalued(examples_dir), config, diagnostics)

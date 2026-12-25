@@ -980,7 +980,11 @@ def _build_sources(
     }
     yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives)
     justetf = JustEtfProvider(diagnostics=diagnostics, today=as_of) if isin_by_ticker else None
-    ecb = EcbFxProvider(diagnostics=diagnostics) if config.sources.fx_from_ecb else None
+    ecb = None
+    if config.sources.fx_from_ecb:
+        cache = Path(config.model.lookthrough.holdings_dir) / "eurusd.csv"
+        ecb = EcbFxProvider(diagnostics=diagnostics, cache_file=cache)
+        ecb.start()  # slow download: overlap it with the price fetches
     sources = config.sources.etf_price_sources if isin_by_ticker else ("yahoo",)
     fetcher = SeriesFetcher(
         sources=sources,
