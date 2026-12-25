@@ -12,6 +12,7 @@ from portfolio_xray.config.models import (
     FrontierScenario,
     InstrumentConfig,
     ModelConfig,
+    MonteCarloConfig,
     StaticSource,
     ViewConfig,
     parse_fraction,
@@ -24,6 +25,21 @@ def test_parse_fraction() -> None:
     assert parse_fraction(4) == pytest.approx(0.04)
     assert parse_fraction(0.04) == pytest.approx(0.04)
     assert parse_fraction(1.0) == 1.0
+    assert parse_fraction(-5) == pytest.approx(-0.05)
+    assert parse_fraction(-0.05) == pytest.approx(-0.05)
+    assert parse_fraction("-5%") == pytest.approx(-0.05)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: ModelConfig(mv_cost_horizon_years=0),
+        lambda: MonteCarloConfig(steps_per_year=0),
+    ],
+)
+def test_divisors_must_be_positive(build: Any) -> None:
+    with pytest.raises(ValidationError):
+        build()
 
 
 def test_model_defaults_match_the_legacy_model_config(reference: dict[str, Any]) -> None:

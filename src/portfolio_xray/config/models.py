@@ -69,13 +69,13 @@ class _Model(BaseModel):
 def parse_fraction(value: float | int | str) -> float:
     """``"4%"``, ``"25 %"``, ``4`` (meaning 4 %) or ``0.04`` → ``0.04``.
 
-    Mirrors the legacy ``_pct_to_float``: numbers above one are percentages.
+    Numbers above one in absolute value are percentages, so ``-5`` is -5 %.
     """
     if isinstance(value, str):
         text = value.strip().replace("%", "").strip()
         return float(text) / 100.0
     f = float(value)
-    return f / 100.0 if f > 1.0 else f
+    return f / 100.0 if abs(f) > 1.0 else f
 
 
 Fraction = Annotated[float, Field(ge=0.0, le=1.0)]
@@ -368,7 +368,7 @@ class MonteCarloConfig(_Model):
     horizon_years: int = d.MC_HORIZON_YEARS
     n_simulations: int = d.MC_N_SIMULATIONS
     n_simulations_multivariate: int = d.MC_N_SIM_MULTIVARIATE
-    steps_per_year: int = d.MC_STEPS_PER_YEAR
+    steps_per_year: int = Field(default=d.MC_STEPS_PER_YEAR, gt=0)
     block: int = d.MC_BLOCK
     seed: int = d.MC_SEED
     contribution: float = d.MC_CONTRIBUTION
@@ -442,7 +442,7 @@ class ModelConfig(_Model):
     """Capital-gains rate for funds without their own ``tax_rate``."""
     mv_tax_cost: bool = d.MV_TAX_COST
     """Also run the mean-variance optimisation with the tax cost of selling."""
-    mv_cost_horizon_years: int = d.MV_COST_HORIZON_YEARS
+    mv_cost_horizon_years: int = Field(default=d.MV_COST_HORIZON_YEARS, gt=0)
     """The tax paid once on a sale is spread over this many years."""
     weekly_covariance: bool = True
     proxy_extension: bool = True

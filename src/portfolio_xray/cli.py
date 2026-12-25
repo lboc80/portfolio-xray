@@ -124,7 +124,7 @@ def analyze(
     console = Console()
     config = _load(console, config_path)
     config = _report_overrides(console, config, sections, language)
-    as_of = date.fromisoformat(as_of_str) if as_of_str else None
+    as_of = _parse_as_of(as_of_str)
 
     if check:
         _check(console, config, portfolio_file)
@@ -139,6 +139,7 @@ def analyze(
     _render(console, analysis)
 
     if json_path is not None:
+        json_path.parent.mkdir(parents=True, exist_ok=True)
         json_path.write_text(json.dumps(_to_jsonable(analysis), indent=2), encoding="utf-8")
         console.print(f"\n[dim]Full results written to {json_path}[/]")
 
@@ -179,7 +180,7 @@ def holdings(
     """Write what the funds of PORTFOLIO_FILE hold, company by company, as a CSV."""
     console = Console()
     config = _load(console, config_path)
-    as_of = date.fromisoformat(as_of_str) if as_of_str else None
+    as_of = _parse_as_of(as_of_str)
     try:
         analysis = _run_with_progress(console, config, portfolio_file, as_of, quiet)
     except (UnknownInstrumentError, ExportParseError, ValueError) as exc:
@@ -303,6 +304,18 @@ def _check(console: Console, config: AppConfig, portfolio_file: Path) -> None:
         for d in skipped:
             console.print(f"  [yellow]-[/] {d.message}")
     console.print("[dim]Nothing was analysed. Override any value in a YAML (--config).[/]")
+
+
+def _parse_as_of(text: str | None) -> date | None:
+    """``--as-of`` as a date; a malformed value is a usage error, not a traceback."""
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise click.BadParameter(
+            f"{text!r} is not a date in the form YYYY-MM-DD", param_hint="'--as-of'"
+        ) from None
 
 
 def _run_with_progress(

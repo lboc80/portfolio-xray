@@ -424,7 +424,8 @@ def run_analysis(
 
     stage("Black-Litterman optimisation")
     last_prices = {
-        isin: _last_close(fetcher, ticker_by_isin.get(isin, "")) for isin in fund_values_isin
+        isin: _last_close(fetcher, ticker_by_isin.get(isin, ""), to_eur)
+        for isin in fund_values_isin
     }
     price_sources = {
         isin: fetcher.price_source_by_ticker.get(t, "")
@@ -1066,14 +1067,33 @@ def _last_close(
     """The last close of ``ticker``, converted to euro when ``to_eur`` is given."""
     if not ticker:
         return None
-    series = fetcher.get(ticker, period="max", interval="1d")
+    series = _daily_in_eur(fetcher, ticker, "max", to_eur)
     if series is None or len(series) == 0:
-        series = fetcher.get(ticker, period="5d", interval="1d")
+        series = _daily_in_eur(fetcher, ticker, "5d", to_eur)
     if series is None or len(series) == 0:
         return None
-    if to_eur is not None:
-        series = to_eur(series, ticker, "1d")
     return float(series.iloc[-1])
+
+
+def _daily_in_eur(
+    fetcher: SeriesFetcher,
+    ticker: str,
+    period: Period,
+    to_eur: Callable[[pd.Series, str, Interval], pd.Series] | None,
+) -> pd.Series | None:
+    """Daily closes of ``ticker``, in euro when ``to_eur`` is given.
+
+    A justETF series is already in euro: ``to_eur`` goes by the ticker's
+    suffix, so it would convert one served by ISIN for a suffix-less ticker
+    a second time.
+    """
+    found = fetcher.fetch(ticker, period=period, interval="1d")
+    if found is None:
+        return None
+    series = found.series.copy()
+    if to_eur is None or found.source == "justetf" or len(series) == 0:
+        return series
+    return to_eur(series, ticker, "1d")
 
 
 def _reconcile_bonds(
@@ -1194,7 +1214,7 @@ def _stress_candidates(
     fallback: str | None,
 ) -> list[tuple[str, pd.Series | None]]:
     candidates: list[tuple[str, pd.Series | None]] = [
-        ("direct", fetcher.get(ticker, period="max", interval="1d"))
+        ("direct", _daily_in_eur(fetcher, ticker, "max", to_eur))
     ]
     for name in (proxy, fallback):
         if not name:
