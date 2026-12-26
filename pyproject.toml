@@ -122,7 +122,7 @@ markers = ["slow: end-to-end runs that take about a minute"]
 
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
-source = ["portfolio_xray"]
+source = ["src/portfolio_xray"]
 
 [tool.coverage.report]
 fail_under = 80
