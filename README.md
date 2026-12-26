@@ -234,6 +234,11 @@ go to a temporary folder that is removed when the server stops. The uploaded fil
 soon as the analysis ends, and the report `PA_REPORT_MINUTES` minutes later (30 by default). With Docker, see above or run
 `docker compose up --build` from a clone. The page has no login: keep it on your computer.
 
+What a visitor can ask of the server is bounded: a portfolio file up to 1 MiB, a configuration up
+to 256 KiB, `PA_MAX_JOBS` analyses waiting or running at once (4 by default; past that the page
+answers 503), and the Monte Carlo and frontier sizes an uploaded configuration may set. An uploaded
+configuration's file paths and API-key variable are replaced by the server's own.
+
 The page uses [DaisyUI](https://daisyui.com), compiled into
 `src/portfolio_xray/web/static/app.css` so that nothing is loaded from the
 internet. After changing a template, rebuild it with Node 20 or later:

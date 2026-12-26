@@ -347,3 +347,77 @@ def test_a_job_and_its_folder_are_deleted_when_the_time_is_up(
         time.sleep(0.01)
     assert not job_dir.exists()
     assert client.get(f"{job}/status").status_code == 404
+
+
+def test_a_portfolio_file_too_large_is_refused(
+    client: TestClient, web: ModuleType, tmp_path: Path
+) -> None:
+    big = tmp_path / "big.csv"
+    big.write_bytes(b"x" * (web.MAX_PORTFOLIO_BYTES + 1))
+    response = client.post(
+        "/analyze", files={"portfolio_file": (big.name, big.read_bytes())}, follow_redirects=False
+    )
+    assert response.status_code == 413
+    assert "larger than 1024 KiB" in response.json()["detail"]
+    assert web._jobs == {}
+    assert list((tmp_path / "jobs").iterdir()) == []  # nothing left on disk
+
+
+def test_a_configuration_file_too_large_is_refused(
+    client: TestClient, web: ModuleType, examples_dir: Path
+) -> None:
+    response = client.post(
+        "/analyze",
+        files={
+            "portfolio_file": ("p.csv", (examples_dir / "example_portfolio.csv").read_bytes()),
+            "config_file": ("c.yaml", b"#" * (web.MAX_CONFIG_BYTES + 1)),
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 413
+    assert web._jobs == {}
+
+
+def test_too_many_waiting_analyses_are_refused(
+    client: TestClient, web: ModuleType, examples_dir: Path
+) -> None:
+    for n in range(web.MAX_JOBS):
+        web._jobs[f"busy-{n}"] = web.Job(id=f"busy-{n}", language="en")
+    response = client.post(
+        "/analyze",
+        files={"portfolio_file": ("p.csv", (examples_dir / "example_portfolio.csv").read_bytes())},
+        follow_redirects=False,
+    )
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == "120"
+    assert len(web._jobs) == web.MAX_JOBS
+
+
+def test_a_configuration_asking_for_too_much_is_refused(web: ModuleType) -> None:
+    from portfolio_xray.config import AppConfig
+
+    config = AppConfig.model_validate(
+        {"model": {"monte_carlo": {"n_simulations": 10_000_000}, "frontier": {"n_portfolios": 10}}}
+    )
+    with pytest.raises(ValueError, match=r"model\.monte_carlo\.n_simulations = 10,000,000"):
+        web._within_limits(config)
+
+
+def test_an_uploaded_configuration_keeps_the_server_paths(web: ModuleType) -> None:
+    from portfolio_xray.config import AppConfig
+
+    config = AppConfig.model_validate(
+        {
+            "model": {"lookthrough": {"holdings_dir": "/etc"}},
+            "sources": {
+                "price_cache_dir": "/tmp/x",
+                "openfigi": {"api_key_env": "SECRET", "cache_file": "/tmp/f.json"},
+            },
+        }
+    )
+    safe = web._within_limits(config)
+    server = AppConfig()
+    assert safe.model.lookthrough.holdings_dir == server.model.lookthrough.holdings_dir
+    assert safe.sources.price_cache_dir == server.sources.price_cache_dir
+    assert safe.sources.openfigi.api_key_env == server.sources.openfigi.api_key_env
+    assert safe.sources.openfigi.cache_file == server.sources.openfigi.cache_file

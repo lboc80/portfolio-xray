@@ -7,6 +7,11 @@ they go to a temporary folder that is removed when the server stops.
 The uploaded files are deleted as soon as the analysis ends. The report, and
 the job with it, is deleted ``PA_REPORT_MINUTES`` minutes later (30 by default).
 
+The server may be shared, so what a visitor can ask of it is bounded: the size
+of the uploads, the analyses waiting (``PA_MAX_JOBS``, 4 by default), the
+simulation sizes of an uploaded configuration, and its file paths, which are
+always the server's own.
+
 Start it with ``portfolio-xray web`` (after ``pip install "portfolio-xray[web]"``) or
 ``uvicorn portfolio_xray.web.app:app``.
 """
@@ -57,6 +62,21 @@ REPORT_SECONDS = 60 * float(os.environ.get("PA_REPORT_MINUTES", "30"))
 # One analysis at a time: they share the price sources, the caches and matplotlib.
 _one_at_a_time = threading.Lock()
 
+# Analyses queued or running at once; a visitor beyond that is asked to retry.
+MAX_JOBS = int(os.environ.get("PA_MAX_JOBS", "4"))
+MAX_PORTFOLIO_BYTES = 1024 * 1024
+MAX_CONFIG_BYTES = 256 * 1024
+_CHUNK = 64 * 1024
+
+# The largest simulations an uploaded configuration may ask for: (section, field) -> cap.
+CONFIG_CAPS: dict[tuple[str, str], int] = {
+    ("monte_carlo", "n_simulations"): 20_000,
+    ("monte_carlo", "n_simulations_multivariate"): 10_000,
+    ("monte_carlo", "horizon_years"): 50,
+    ("monte_carlo", "steps_per_year"): 52,
+    ("frontier", "n_portfolios"): 200_000,
+}
+
 
 @dataclass
 class Job:
@@ -99,6 +119,7 @@ def _run_job(job: Job, portfolio_path: Path, config_path: Path | None) -> None:
         job.status = "running"
         try:
             config = AppConfig() if config_path is None else load_config(config_path).config
+            config = _within_limits(config)
             report = config.report.model_copy(update={"language": job.language})
             config = config.model_copy(update={"report": report})
             analysis = run_analysis(config, portfolio_path, progress=progress)
@@ -123,6 +144,69 @@ def _run_job(job: Job, portfolio_path: Path, config_path: Path | None) -> None:
             timer = threading.Timer(REPORT_SECONDS, _expire, args=(job.id,))
             timer.daemon = True
             timer.start()
+
+
+def _within_limits(config: AppConfig) -> AppConfig:
+    """``config`` with the server's own file paths; ``ValueError`` when it asks
+    for more than :data:`CONFIG_CAPS` allows."""
+    too_large = [
+        f"model.{section}.{name} = {value:,} (at most {cap:,})"
+        for (section, name), cap in CONFIG_CAPS.items()
+        if (value := getattr(getattr(config.model, section), name)) > cap
+    ]
+    if too_large:
+        raise ValueError("The configuration asks for too much: " + "; ".join(too_large))
+    server = AppConfig()
+    lookthrough = config.model.lookthrough.model_copy(
+        update={"holdings_dir": server.model.lookthrough.holdings_dir}
+    )
+    openfigi = config.sources.openfigi.model_copy(
+        update={
+            "api_key_env": server.sources.openfigi.api_key_env,
+            "cache_file": server.sources.openfigi.cache_file,
+        }
+    )
+    sources = config.sources.model_copy(
+        update={"openfigi": openfigi, "price_cache_dir": server.sources.price_cache_dir}
+    )
+    model = config.model.model_copy(update={"lookthrough": lookthrough})
+    return config.model_copy(update={"model": model, "sources": sources})
+
+
+async def _read_capped(upload: UploadFile, limit: int, what: str) -> bytes:
+    """The whole upload, read in chunks; HTTP 413 as soon as it passes ``limit`` bytes."""
+    data = bytearray()
+    while chunk := await upload.read(_CHUNK):
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(
+                status_code=413, detail=f"The {what} file is larger than {limit // 1024} KiB"
+            )
+    return bytes(data)
+
+
+def _new_job(language: str) -> tuple[Job, Path]:
+    """A job and its folder; HTTP 503 when :data:`MAX_JOBS` are already waiting or running."""
+    busy = sum(1 for j in list(_jobs.values()) if j.status in ("queued", "running"))
+    if busy >= MAX_JOBS:
+        raise HTTPException(
+            status_code=503,
+            detail="Too many analyses are waiting: try again in a few minutes",
+            headers={"Retry-After": "120"},
+        )
+    job = Job(id=str(uuid.uuid4()), language=language)
+    _jobs[job.id] = job  # counted at once, before the upload is read
+    job_dir = JOBS_DIR / job.id
+    job_dir.mkdir(parents=True)
+    return job, job_dir
+
+
+async def _save_config(config_file: UploadFile | None, job_dir: Path) -> Path | None:
+    if config_file is None or not config_file.filename:
+        return None
+    config_path = job_dir / "config.yaml"
+    config_path.write_bytes(await _read_capped(config_file, MAX_CONFIG_BYTES, "configuration"))
+    return config_path
 
 
 app = FastAPI(title="Portfolio X-ray", docs_url=None, redoc_url=None)
@@ -180,20 +264,19 @@ async def analyze(
     config_file: UploadFile | None = File(None),
     language: str = Form("en"),
 ) -> Response:
-    job = Job(id=str(uuid.uuid4()), language=language if language in LANGUAGES else "en")
-    job_dir = JOBS_DIR / job.id
-    job_dir.mkdir(parents=True)
+    job, job_dir = _new_job(language if language in LANGUAGES else "en")
+    try:
+        # The extension tells CSV, JSON and YAML apart; without a known one the content does.
+        suffix = Path(portfolio_file.filename or "").suffix.lower()
+        portfolio_path = job_dir / ("portfolio" + (suffix if suffix in SUFFIXES else ""))
+        portfolio_path.write_bytes(
+            await _read_capped(portfolio_file, MAX_PORTFOLIO_BYTES, "portfolio")
+        )
+        config_path = await _save_config(config_file, job_dir)
+    except HTTPException:
+        _expire(job.id)
+        raise
 
-    # The extension tells CSV, JSON and YAML apart; without a known one the content does.
-    suffix = Path(portfolio_file.filename or "").suffix.lower()
-    portfolio_path = job_dir / ("portfolio" + (suffix if suffix in SUFFIXES else ""))
-    portfolio_path.write_bytes(await portfolio_file.read())
-    config_path = None
-    if config_file is not None and config_file.filename:
-        config_path = job_dir / "config.yaml"
-        config_path.write_bytes(await config_file.read())
-
-    _jobs[job.id] = job
     background.add_task(_run_job, job, portfolio_path, config_path)
     return RedirectResponse(f"/jobs/{job.id}", status_code=303)
 
@@ -220,17 +303,15 @@ async def analyze_manual(
         page.status_code = 422
         return page
 
-    job = Job(id=str(uuid.uuid4()), language=language)
-    job_dir = JOBS_DIR / job.id
-    job_dir.mkdir(parents=True)
+    job, job_dir = _new_job(language)
     portfolio_path = job_dir / "portfolio.csv"
     portfolio_path.write_text(manual.to_csv(rows), encoding="utf-8")
-    config_path = None
-    if config_file is not None and config_file.filename:
-        config_path = job_dir / "config.yaml"
-        config_path.write_bytes(await config_file.read())
+    try:
+        config_path = await _save_config(config_file, job_dir)
+    except HTTPException:
+        _expire(job.id)
+        raise
 
-    _jobs[job.id] = job
     background.add_task(_run_job, job, portfolio_path, config_path)
     return RedirectResponse(f"/jobs/{job.id}", status_code=303)
 
